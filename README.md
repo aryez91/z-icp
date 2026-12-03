@@ -1,0 +1,195 @@
+# Z-ICP: ICP Align for ZBrush
+
+<img src="docs/palette.png" alt="The Z-ICP palette in ZBrush" align="right" width="200">
+
+Align 3D scans inside ZBrush. Z-ICP adds a **ZPlugin > Z-ICP** palette that lines up
+one SubTool onto another with picked point pairs, automatic global registration, and ICP
+refinement, and can fuse the aligned scans into one watertight mesh. It is made for 3D scans
+and photogrammetry meshes, and works on the dense meshes those produce.
+
+Features:
+
+- **Point pairs**: pick three or more matching landmarks on both scans with the action line.
+- **Auto Align**: finds the pose without any picked points (FPFH + RANSAC).
+- **ICP Refine**: trimmed point-to-plane ICP, optionally with scale, ignoring masked areas.
+- **Merge**: screened Poisson fusion of several aligned SubTools into a new SubTool.
+- Only vertex positions are changed, so topology, polypaint, masks and SubTool names survive.
+- **Restore Source** undoes the last alignments (5 levels).
+
+## Requirements
+
+- **Windows** (the installer and helper scripts are `.bat` files).
+- **ZBrush 2026 or 2027**, which have Python scripting.
+- **Python 3.10 to 3.13, 64-bit**, from [python.org](https://www.python.org/downloads/windows/)
+  (or Miniconda). This runs the alignment server; ZBrush's own Python has no numpy. The
+  installer puts numpy, scipy and open3d into a private environment inside this folder, so
+  your other Python setups are not touched.
+- About 1 GB of disk for that environment, plus room for exports of your scans.
+
+## Install
+
+1. Download this repository (green **Code** button > **Download ZIP**, or `git clone`) and
+   unpack it somewhere permanent, for example `D:\Tools\Z-ICP`. Avoid `Program Files`.
+2. Double-click **`install.bat`**. It:
+   - builds a Python environment in `server\.venv` with numpy, scipy and open3d,
+   - writes `config.json` (which Python the plugin should start the server with),
+   - runs `enable_autoload.bat`, which adds the `plugin` folder to the user environment
+     variable `ZBRUSH_PLUGIN_PATH` so ZBrush loads the plugin at startup.
+3. Close ZBrush completely and start it again. The tools are in **ZPlugin > Z-ICP**.
+
+To load it by hand instead: **ZScript > Python Scripting > Load**, pick `plugin\z_icp.py`.
+
+The alignment server starts by itself the first time you align, and keeps running in the
+background (localhost only). **Stop Server** in the palette or `stop_server.bat` ends it.
+
+### Update
+
+Replace the files with the new version (keep `server\.venv` and `config.json` if you like),
+then run `install.bat` again to pick up any new packages.
+
+### Uninstall
+
+Run `disable_autoload.bat` (note: it clears the whole `ZBRUSH_PLUGIN_PATH` variable, so
+re-add any other plugin folders you had in it), then delete the folder.
+
+## Quick start
+
+1. Append both scans as SubTools of one tool, enter Edit mode, unhide everything.
+2. Select the scan that should move and press **Set Source**; select the reference and press
+   **Set Target**.
+3. Press **Auto Align**. If the result is the wrong way round, press **Next Candidate**.
+   If Auto Align cannot find it, use point pairs (below).
+4. Press **ICP Refine** for a tight fit. **Restore Source** steps back.
+
+The palette is laid out in the order you use it: **1** pick Source and Target, then **2a**
+Auto Align when both scans have the same size, or **2b** point pairs when the sizes differ,
+**3** fine-tune with ICP, **4** merge if you want one mesh. After each step the note bar at the
+top of ZBrush says what to do next.
+
+## Use in detail
+
+Both scans must be SubTools of the same tool, in Edit mode, with nothing hidden.
+
+1. Select the scan that should move, press **Set Source**. Select the reference, **Set Target**.
+2. **Pick Mode** switches to Move with the action line (press `Y` if the Gizmo shows instead).
+3. For each landmark: select the SubTool (Alt+click), click-drag a short action line that
+   *starts* on the landmark, press **Add Point**. The plugin files the point under Source or
+   Target by which SubTool is active. Pick the same landmarks in the same order on both, three
+   or more, spread out and not in one line. Solo mode helps when the scans overlap.
+4. **Points + ICP** does the lot. Or **Align Points** first, then **ICP Refine** (repeatable).
+5. **Restore Source** steps back (5 levels).
+
+**Auto Align** needs no point pairs: it finds the Source's pose on the Target by itself and
+then runs ICP. Its search is rigid (no scaling), so both scans must already be at roughly the
+same scale (with **Allow Scale** on, the ICP that follows corrects small differences), and they need to share a fair part of their surface (roughly a third or more). Mask
+away parts that differ; Ignore Masked applies here too. On symmetric shapes the first pose
+can be the wrong way round: **Next Candidate** steps through the other likely poses.
+
+Source is the mesh that moves, Target the one that stays. **Swap Source / Target** exchanges
+the roles and keeps the picked points.
+
+Assign hotkeys to **Add Point** the usual way (Ctrl+Alt+click the button).
+
+| Setting | Meaning |
+|---|---|
+| ICP Iterations | Upper limit; stops early once converged. |
+| Overlap % | Share of the Source expected to lie on the Target. Lower it for partial scans. |
+| Max Dist % | Matches farther apart than this % of the Target's size are ignored. 0 = off. Starts 3x looser and tightens. |
+| Samples K | Thousands of Source points used per iteration. |
+| Allow Scale | Point pairs and ICP may also resize the Source. ICP measures the scale over the whole overlapping surface (tens of thousands of points), so it is far more reliable than the picks alone; use it to bring photogrammetry to a scanner's true scale. Off = rigid. |
+| Pt To Plane | Point-to-plane ICP (default). Off = point-to-point, for very noisy data. |
+| Ignore Masked | ICP leaves out masked areas on both SubTools, so parts that differ between the scans cannot pull the fit. The whole Source still moves; point pairs are unaffected. The result message reports how many points were ignored. In OBJ mode a SubTool without polypaint exports no mask. |
+| Binary Export | Exchange meshes as binary GoZ instead of OBJ text (faster on big scans). The first run exports the Source both ways and compares; if anything differs it switches itself off and uses OBJ. Toggle it off and on to re-check. |
+| Reuse Target | Skip re-exporting the Target while its point count, bounding box and export settings are unchanged (only when Ignore Masked is off, since a mask change cannot be seen from the plugin). The server also keeps its search tree. Turn off for one run after sculpting the Target. |
+
+Reported distances are in the model's export units (millimetres if your scans are in mm).
+
+## Merging scans
+
+After alignment, the scans can be fused into one watertight mesh (screened Poisson
+reconstruction, like MeshLab):
+
+1. Select each SubTool to merge and press **Add To Merge** (press again to remove it).
+2. Set **Merge Depth** (10 resolves about 1/1000 of the model's size; 11 is twice as fine,
+   about four times the polygons and three times the time) and press **Merge**.
+3. The result is added as a new SubTool right below the Target (or the first listed
+   SubTool) and also saved as `import\Merged.obj` in the data folder, in real-world units.
+
+With **Target Fills Gaps** on, the Target (e.g. the photogrammetry) is only used where no
+scan covers the surface, so the more accurate scans are not averaged with it. Masked areas
+are left out of the merge when **Ignore Masked** is on, which is a quick way to cut away bad
+patches. **Trim %** removes the least-supported parts (bridged holes); 0 keeps it watertight.
+Merging needs the `open3d` package: run `install.bat` again after updating.
+
+## How it works
+
+ZBrush's Python API can press buttons but cannot read vertices, and has no numpy. So:
+
+- **Picking** reads the action line's start point (`get_transpose()`), which snaps to the surface.
+- **Geometry** goes out through `Tool:Export`, as binary GoZ or as OBJ, into a `Z-ICP`
+  folder next to the open ZTL (or `work\` when the tool has not been saved yet).
+- **Auto Align** uses FPFH shape features and RANSAC on downsampled copies of both meshes,
+  refines the best few poses with a short ICP, ranks them by how much of the Source lands
+  on the Target, then hands the winner to the normal ICP (`server\global_reg.py`).
+- **The server** (`server\icp_server.py`, started by the plugin and left running; the plugin
+  hands it jobs as files in `work\ipc`, an HTTP port on localhost:8765 is there for other tools) solves the alignment: Umeyama/Kabsch for the pairs, then trimmed ICP with PCA
+  normals and a KD-tree.
+- **The result** comes back through `Tool:Import` over the same SubTool. Only the vertex positions in
+  the file are rewritten, so topology, vertex order, polypaint and masks are unchanged.
+
+ZBrush keeps an export scale/offset per SubTool, and its internal space has flipped axes. The
+server measures that mapping per SubTool from the bounding boxes and confirms the axis flips
+from the picked points (they must land on the surface), so the alignment is solved in the space
+you see in the viewport, also when the two SubTools carry different export scales.
+
+`work\last_result.json` holds the last 4x4 transform, both in ZBrush space and in export space
+(`transform_export`, usable in Blender/CloudCompare on the exported mesh).
+
+## Files
+
+```
+plugin\z_icp.py     the ZBrush plugin (stdlib only, runs inside ZBrush)
+server\icp_server.py     alignment server (file jobs in work\ipc, HTTP on 127.0.0.1:8765)
+server\icp_core.py       alignment maths, GoZ/OBJ reading and vertex rewrite
+server\global_reg.py     Auto Align (FPFH + RANSAC global registration)
+server\merge.py          Merge (screened Poisson reconstruction, open3d)
+tests\run_tests.py       maths tests + plugin end to end against a fake ZBrush module
+install.bat              one-time setup; run again after updating
+enable_autoload.bat      load the plugin at ZBrush startup
+disable_autoload.bat     stop loading it at startup
+start_server.bat         start the server by hand (shows its output)
+stop_server.bat          stop any running server
+run_tests.bat            run the test suite
+```
+
+Created at run time (not part of the download): `config.json`, `server\.venv\`, `work\`
+(logs, state, small exchange files) and a `Z-ICP` data folder next to each ZTL you align
+in (exports and backups; safe to delete when you are done).
+
+## Troubleshooting
+
+- **Self Test** writes `work\selftest.txt` with everything the plugin reads from ZBrush.
+  Attach it, with `work\plugin.log` and `work\server.log`, when you report a problem.
+- **The palette does not appear**: run `enable_autoload.bat` again and restart ZBrush fully.
+  Check that the folder path has no unusual characters, or load the plugin by hand.
+- **"Server did not come up"**: run `start_server.bat` and read its output. Usually the
+  Python environment is missing or broken: run `install.bat` again.
+- **`install.bat` fails installing open3d**: your Python is probably too new or 32-bit for the
+  open3d wheels. Install a 64-bit Python 3.12, delete `server\.venv`, run `install.bat` again.
+- **"Picked points do not lie on the mesh"**: the action line did not start on the surface,
+  or the SubTool was not the active one when the point was added.
+- **Mesh jumps or rescales after import**: **Restore Source**, then run **Self Test**.
+- SubTools with subdivision levels are aligned at the current level; use the highest.
+- Port 8765 is taken by another program: change `port` in `config.json` (and in `start_server.bat` if you use it). `install.bat` resets it to 8765.
+
+## Running the tests
+
+`run_tests.bat` (or `server\.venv\Scripts\python.exe tests\run_tests.py`) runs the maths
+tests and drives the whole plugin against a fake `zbrush` module, no ZBrush needed.
+
+## License
+
+[MIT](LICENSE)
+
+ZBrush is a trademark of Maxon Computer GmbH. Z-ICP is an independent project and is not
+affiliated with, sponsored or endorsed by Maxon.

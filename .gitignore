@@ -1,0 +1,10 @@
+work/
+server/.venv/
+config.json
+__pycache__/
+*.pyc
+selftest.txt
+*.log
+.venv/
+.vscode/
+.idea/

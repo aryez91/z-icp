@@ -13,8 +13,8 @@ Features:
   window (one Shift+click per point) or with ZBrush's action line.
 - **Auto Align**: finds the pose without any picked points (FPFH + RANSAC).
 - **ICP Refine**: trimmed point-to-plane ICP, optionally with scale, ignoring masked areas.
-- **Masking**: mask the parts that differ between the scans (a moved arm, a different
-  hairstyle, a prop, scan noise) and Z-ICP aligns on the rest.
+- **Masking**: mask the bad parts of a scan (noise, floor or stand pieces, patches one
+  scanner captured poorly) and Z-ICP aligns on the clean surface.
 - **Merge**: screened Poisson fusion of several aligned SubTools into a new SubTool.
 - Only vertex positions are changed, so topology, polypaint, masks and SubTool names survive.
 - **Restore Source** undoes the last alignments (5 levels).
@@ -76,9 +76,11 @@ top of ZBrush says what to do next.
 
 ## Ignore parts that differ: masking
 
-Scans rarely match everywhere: a pose changed, clothing moved, one scan has a prop or a
-noisy patch the other lacks. Those areas pull the fit off. Mask them in ZBrush (Ctrl+paint)
-on the Source, the Target or both, and leave **Ignore Masked** on (it is on by default):
+Two scans of the same object never match everywhere. One has scan noise, holes filled with
+blobs, bits of the floor, turntable or stand, or areas its method handles badly (thin parts,
+hair, shiny or dark surfaces in photogrammetry). Those areas pull the fit off. Mask them in
+ZBrush (Ctrl+paint) on the Source, the Target or both, and leave **Ignore Masked** on (it is
+on by default):
 
 - **Auto Align**, **ICP Refine** and the ICP part of **Points + ICP** then match only the
   unmasked surface, and the whole Source still moves as one piece.

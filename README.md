@@ -17,6 +17,8 @@ Features:
 - Only vertex positions are changed, so topology, polypaint, masks and SubTool names survive.
 - **Restore Source** undoes the last alignments (5 levels).
 
+![Z-ICP in action: set Target and Source, pick point pairs in the 3D view, Points + ICP](docs/demo.gif)
+
 ## Requirements
 
 - **Windows** (the installer and helper scripts are `.bat` files).

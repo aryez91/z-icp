@@ -13,6 +13,8 @@ Features:
   window (one Shift+click per point) or with ZBrush's action line.
 - **Auto Align**: finds the pose without any picked points (FPFH + RANSAC).
 - **ICP Refine**: trimmed point-to-plane ICP, optionally with scale, ignoring masked areas.
+- **Masking**: mask the parts that differ between the scans (a moved arm, a different
+  hairstyle, a hoop, scan noise) and Z-ICP aligns on the rest.
 - **Merge**: screened Poisson fusion of several aligned SubTools into a new SubTool.
 - Only vertex positions are changed, so topology, polypaint, masks and SubTool names survive.
 - **Restore Source** undoes the last alignments (5 levels).
@@ -71,6 +73,21 @@ The palette is laid out in the order you use it: **1** pick Source and Target, t
 Auto Align when both scans have the same size, or **2b** point pairs when the sizes differ,
 **3** fine-tune with ICP, **4** merge if you want one mesh. After each step the note bar at the
 top of ZBrush says what to do next.
+
+## Ignore parts that differ: masking
+
+Scans rarely match everywhere: a pose changed, clothing moved, one scan has a prop or a
+noisy patch the other lacks. Those areas pull the fit off. Mask them in ZBrush (Ctrl+paint)
+on the Source, the Target or both, and leave **Ignore Masked** on (it is on by default):
+
+- **Auto Align**, **ICP Refine** and the ICP part of **Points + ICP** then match only the
+  unmasked surface, and the whole Source still moves as one piece.
+- **Merge** leaves masked areas out, a quick way to cut away bad patches.
+- Point pairs are not affected: pick them anywhere, masked or not.
+- The result message says how many points were ignored on each scan.
+
+Masks travel with **Binary Export** (on by default). With OBJ export a SubTool needs polypaint
+for its mask to come along.
 
 ## Use in detail
 

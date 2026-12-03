@@ -152,6 +152,7 @@ def test_plugin_end_to_end(tmp):
                             signs=signs, undo=[], target_cache=None, merge=[], auto=None,
                             goz={"ok": goz, "sign_rel": [1, 1, 1]} if not isinstance(goz, dict) else goz)
         plugin.build_ui()
+        zbc.set(plugin._item("Allow Scale"), 0)  # most cases below test rigid alignment
         zbc.select_subtool(1); zbc.click("Set Source")
         zbc.select_subtool(0); zbc.click("Set Target")
         return truth, sp, tp
@@ -165,6 +166,8 @@ def test_plugin_end_to_end(tmp):
         return zbc.MESSAGES[-1] if zbc.MESSAGES else ""
 
     try:
+        plugin.build_ui()
+        check("e2e: Allow Scale is on by default", plugin._switch("Allow Scale"))
         # 0. Pick In 3D View: the window is replaced by "clicks" on the given points
         truth, sp, tp = fresh(False)
         with open(fake_picks, "w") as f:
@@ -304,7 +307,13 @@ def test_plugin_end_to_end(tmp):
             truth, sp, tp = fresh(False, goz=goz)
             G2 = rigid(150, (0.6, 0.2, 1), (1.5, 0.3, -0.8))
             zbc.SUBTOOLS[1].verts = icp_core.apply(G2, truth)
+            zbc.set(plugin._item("Allow Scale"), 1)  # must not matter: Auto Align is rigid
             zbc.click("Auto Align")
+            zbc.set(plugin._item("Allow Scale"), 0)
+            log = open(plugin.LOG_FILE, encoding="utf-8").read()
+            check(f"e2e: Auto Align stays rigid with Allow Scale on ({label})",
+                  "'allow_scale': False" in [l for l in log.splitlines()
+                                             if "job: {'mode': 'auto'" in l][-1])
             e = err(truth)
             check(f"e2e: Auto Align ({label})", e < 0.004 and "pose 1 of" in last(), f"max err {e:.5f} | {last()[:120]!r}")
         n_c = len(plugin.STATE["auto"]["candidates"])
@@ -430,6 +439,8 @@ def test_plugin_end_to_end(tmp):
             else:
                 check("e2e: without Allow Scale the size is kept",
                       abs(size_ratio - 1.03) < 0.002 and "resized" not in last(), f"size ratio {size_ratio:.5f}")
+                check("e2e: size difference without Allow Scale is pointed out",
+                      "turn on Allow Scale" in last() and "larger than the Target" in last(), repr(last()[-200:]))
         zbc.set(plugin._item("Allow Scale"), 0)
 
         # 2j. SubTool names survive alignment, restore and merge; big files sit next to the ZTL

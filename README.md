@@ -86,13 +86,14 @@ Both scans must be SubTools of the same tool, in Edit mode, with nothing hidden.
      short action line that *starts* on the landmark, and press **Add Point**. The point is
      filed under Source or Target by which SubTool is active. Solo mode helps when the scans
      overlap.
-3. Turn on **Allow Scale** if the scans differ in size.
+3. **Allow Scale** (on by default) lets the point pairs and ICP fix a size difference. Turn it
+   off if the scans must keep their size.
 4. **Points + ICP** does the lot. Or **Align Points** first, then **ICP Refine** (repeatable).
 5. **Restore Source** steps back (5 levels).
 
 **Auto Align** needs no point pairs: it finds the Source's pose on the Target by itself and
 then runs ICP. Its search is rigid (no scaling), so both scans must already be at roughly the
-same scale (with **Allow Scale** on, the ICP that follows corrects small differences), and they need to share a fair part of their surface (roughly a third or more). Mask
+same scale (Auto Align never resizes; use point pairs with Allow Scale when the sizes differ), and they need to share a fair part of their surface (roughly a third or more). Mask
 away parts that differ; Ignore Masked applies here too. On symmetric shapes the first pose
 can be the wrong way round: **Next Candidate** steps through the other likely poses.
 
@@ -107,7 +108,7 @@ Assign hotkeys to **Add Point** the usual way (Ctrl+Alt+click the button).
 | Overlap % | Share of the Source expected to lie on the Target. Lower it for partial scans. |
 | Max Dist % | Matches farther apart than this % of the Target's size are ignored. 0 = off. Starts 3x looser and tightens. |
 | Samples K | Thousands of Source points used per iteration. |
-| Allow Scale | Point pairs and ICP may also resize the Source. ICP measures the scale over the whole overlapping surface (tens of thousands of points), so it is far more reliable than the picks alone; use it to bring photogrammetry to a scanner's true scale. Off = rigid. |
+| Allow Scale | On by default. Point pairs, Points + ICP and ICP Refine may also resize the Source; Auto Align never does. ICP measures the scale over the whole overlapping surface (tens of thousands of points), so it is far more reliable than the picks alone; use it to bring photogrammetry to a scanner's true scale. Off = rigid. |
 | Pt To Plane | Point-to-plane ICP (default). Off = point-to-point, for very noisy data. |
 | Ignore Masked | ICP leaves out masked areas on both SubTools, so parts that differ between the scans cannot pull the fit. The whole Source still moves; point pairs are unaffected. The result message reports how many points were ignored. In OBJ mode a SubTool without polypaint exports no mask. |
 | Binary Export | Exchange meshes as binary GoZ instead of OBJ text (faster on big scans). The first run exports the Source both ways and compares; if anything differs it switches itself off and uses OBJ. Toggle it off and on to re-check. |

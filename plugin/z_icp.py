@@ -71,9 +71,11 @@ SLIDERS = {
                             "least support (bridged holes). 0 keeps it watertight."),
 }
 SWITCHES = {
-    "Allow Scale": (False, "Point pairs and ICP may also change the Source's size, e.g. to "
-                           "fit photogrammetry to a scanner's true scale. ICP measures the "
-                           "scale over the whole overlapping surface."),
+    "Allow Scale": (True, "Point pairs and ICP may also change the Source's size, e.g. to "
+                          "fit photogrammetry to a scanner's true scale. ICP measures the "
+                          "scale over the whole overlapping surface. Auto Align and Next "
+                          "Candidate always keep the size (they are for scans at the same "
+                          "scale). Turn off to keep the size in Points + ICP and ICP Refine too."),
     "Pt To Plane": (True, "Point-to-plane ICP (slides along surfaces, converges faster). "
                           "Turn off for very noisy scans."),
     "Ignore Masked": (True, "ICP skips masked areas on both SubTools, so parts that differ "
@@ -571,7 +573,8 @@ def _align(mode: str, force_obj: bool = False, init=None, candidate=None) -> Non
         "target_points": STATE["tgt_points"] if use_pts else [],
         "shared_mapping": shared,
         "signs": STATE.get("signs"),
-        "allow_scale": _switch("Allow Scale"),
+        # Auto Align is the same-scale path: it and its candidates never resize the Source
+        "allow_scale": _switch("Allow Scale") and mode != "auto" and candidate is None,
         "ignore_masked": ignore_masked,
         "init_transform": init,
         "icp": {
@@ -667,6 +670,12 @@ def _align(mode: str, force_obj: bool = False, init=None, candidate=None) -> Non
                      f"worst {lm['max'] * u:.4g}")
         if abs(lm.get("scale", 1.0) - 1.0) > 1e-9:
             lines.append(f"Source scaled by {lm['scale']:.5f}")
+        est = float(lm.get("scale_estimate", 1.0))
+        if not _switch("Allow Scale") and abs(est - 1.0) > 0.01:
+            rel = (1.0 / est - 1.0) * 100  # est resizes the Source onto the Target
+            warn += (f"\n\nThe point pairs suggest the Source is {abs(rel):.1f}% "
+                     f"{'larger' if rel > 0 else 'smaller'} than the Target. If the scans should match in size, turn on Allow Scale, press "
+                     "Restore Source and align again.")
     ic = result.get("icp")
     if ic:
         lines.append(f"ICP: {ic['iterations']} iterations"
@@ -676,6 +685,11 @@ def _align(mode: str, force_obj: bool = False, init=None, candidate=None) -> Non
             sc_total = ic["scale_change"] * (lm.get("scale", 1.0) if lm else 1.0)
             lines.append(f"Scale: Source resized by {sc_total:.5f} "
                          f"({(sc_total - 1) * 100:+.2f}%), measured over the whole overlap.")
+        elif not ic["converged"] and ic["iterations"] >= int(_slider("ICP Iterations")):
+            warn += ("\n\nICP did not settle within the iteration limit. If the scans differ "
+                     "in size, turn on Allow Scale; otherwise improve the starting position "
+                     "(better point pairs or Auto Align) and press ICP Refine.")
+        if ic.get("scaled"):
             if abs(sc_total - 1) > 0.10:
                 warn += ("\n\nWARNING: that is a large size change. If both scans should "
                          "have the same scale, turn Allow Scale off and Restore Source.")
@@ -709,7 +723,7 @@ def _next_step() -> str:
     ns, nt = len(STATE.get("src_points") or []), len(STATE.get("tgt_points") or [])
     if ns or nt:
         if ns >= 3 and ns == nt:
-            return "Next: Points + ICP (turn on Allow Scale if the sizes differ)."
+            return "Next: Points + ICP (Allow Scale on fixes a size difference)."
         return ("Next: pick the same landmarks in the same order on both, 3 or more "
                 f"(Source {ns} / Target {nt}), or use Pick In 3D View.")
     return ("Next: same scale? press Auto Align. Different scale? Pick In 3D View and "
@@ -1198,7 +1212,8 @@ def build_ui() -> None:
                              "that landed the wrong way round.", on_next_candidate, 0.5)
     header("2b - Other Scale - Points", "When the sizes differ (photogrammetry without scale) "
            "or Auto Align fails: Pick In 3D View (or Pick Mode + Add Point) for 3 or more "
-           "matching landmarks, turn on Allow Scale, then press Points + ICP.")
+           "matching landmarks, then press Points + ICP. Allow Scale (on by default) fixes the "
+           "size.")
     button("Pick In 3D View", "Open both scans side by side in their own window: Shift+click "
            "a spot on the Source (left), then the same spot on the Target (right), 3 or more "
            "times, then close the window. Replaces the points picked so far.", on_pick_3d)

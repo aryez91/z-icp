@@ -850,6 +850,8 @@ def run_alignment(job: dict, progress=None) -> dict:
             "max": float(err.max()),
             "per_pair": [float(e) for e in err],
             "scale": float(np.cbrt(abs(np.linalg.det(T[:3, :3])))),
+            # what the pairs say about size even when scaling is off (for a hint)
+            "scale_estimate": float(np.cbrt(abs(np.linalg.det(umeyama(sp, tp, True)[:3, :3])))),
         }
 
     if use_icp:

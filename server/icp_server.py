@@ -156,6 +156,35 @@ def _heartbeat_age(path: str) -> float:
         return 1e9
 
 
+def pid_alive(pid: int) -> bool:
+    """True while the process exists (used to follow ZBrush and quit when it closes)."""
+    if os.name == "nt":
+        import ctypes
+        k = ctypes.WinDLL("kernel32", use_last_error=True)
+        h = k.OpenProcess(0x00100000, False, int(pid))  # SYNCHRONIZE
+        if not h:  # 87 = invalid parameter: no such process; anything else, assume it runs
+            return ctypes.get_last_error() != 87
+        try:
+            return k.WaitForSingleObject(h, 0) == 0x102  # WAIT_TIMEOUT: still running
+        finally:
+            k.CloseHandle(h)
+    try:
+        os.kill(int(pid), 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def watch_parent(pid: int, stop: threading.Event) -> None:
+    """Stops the server once the program that started it (ZBrush) has closed."""
+    while not stop.wait(3.0):
+        if not pid_alive(pid):
+            log(f"ZBrush (PID {pid}) has closed - stopping.")
+            stop.set()
+
+
 def ipc_loop(ipc: str, stop: threading.Event) -> None:
     """Serves jobs dropped as files by the ZBrush plugin."""
     hb_path = os.path.join(ipc, "heartbeat.json")
@@ -202,9 +231,13 @@ def main() -> None:
     ap = argparse.ArgumentParser(description="Z-ICP alignment server")
     ap.add_argument("--port", type=int, default=8765)
     ap.add_argument("--workdir", default=None)
+    ap.add_argument("--parent-pid", type=int, default=0,
+                    help="quit when this process (ZBrush) exits; 0 = keep running")
     args = ap.parse_args()
     WORKDIR = args.workdir
     stop = threading.Event()
+    if args.parent_pid:
+        threading.Thread(target=watch_parent, args=(args.parent_pid, stop), daemon=True).start()
     ipc = None
     if WORKDIR:
         ipc = os.path.join(WORKDIR, "ipc")

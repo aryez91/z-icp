@@ -520,6 +520,30 @@ def test_plugin_end_to_end(tmp):
     print(open(os.path.join(work, "server.log")).read()[-600:])
 
 
+def test_server_follows_zbrush(tmp):
+    """The server quits by itself once the process that started it (ZBrush) is gone."""
+    fake_zbrush = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    work = os.path.join(tmp, "follow")
+    srv = subprocess.Popen([sys.executable, "-I", os.path.join(ROOT, "server", "icp_server.py"),
+                            "--port", str(PORT + 1), "--workdir", work,
+                            "--parent-pid", str(fake_zbrush.pid)],
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        time.sleep(4)
+        alive_before = srv.poll() is None
+        fake_zbrush.kill(); fake_zbrush.wait()
+        try:
+            srv.wait(timeout=15)
+        except subprocess.TimeoutExpired:
+            pass
+        check("server: keeps running while ZBrush runs", alive_before)
+        check("server: stops when ZBrush closes", srv.poll() is not None)
+    finally:
+        for p in (srv, fake_zbrush):
+            if p.poll() is None:
+                p.kill()
+
+
 def test_picker():
     import picker
     s, t, ns, nt = picker.pair_up([3, 12, 5, 15, 7], 10)  # S T S T S
@@ -532,6 +556,7 @@ if __name__ == "__main__":
         test_obj_roundtrip(tmp)
         test_core_math()
         test_picker()
+        test_server_follows_zbrush(tmp)
         test_plugin_end_to_end(tmp)
         print("\nALL TESTS PASSED")
     finally:

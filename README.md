@@ -41,7 +41,8 @@ Features:
 To load it by hand instead: **ZScript > Python Scripting > Load**, pick `plugin\z_icp.py`.
 
 The alignment server starts by itself the first time you align, and keeps running in the
-background (localhost only). **Stop Server** in the palette or `stop_server.bat` ends it.
+background (localhost only) and stops by itself a few seconds after ZBrush closes.
+**Stop Server** in the palette or `stop_server.bat` ends it sooner.
 
 ### Update
 

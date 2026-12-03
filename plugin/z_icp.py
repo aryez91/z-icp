@@ -389,7 +389,7 @@ def _start_server() -> None:
     # -I and a cleaned environment: ZBrush puts its own Python 3.11 library on PYTHONPATH,
     # which crashes any other Python version that inherits it.
     cmd = [_python_exe(), "-I", SERVER_SCRIPT, "--port", str(int(CONFIG.get("port", 8765))),
-           "--workdir", WORK_DIR]
+           "--workdir", WORK_DIR, "--parent-pid", str(os.getpid())]  # quits with ZBrush
     env = {k: v for k, v in os.environ.items() if not k.upper().startswith("PYTHON")}
     _log("starting server:", cmd)
     try:

@@ -9,7 +9,8 @@ and photogrammetry meshes, and works on the dense meshes those produce.
 
 Features:
 
-- **Point pairs**: pick three or more matching landmarks on both scans with the action line.
+- **Point pairs**: pick three or more matching landmarks on both scans, in a separate 3D
+  window (one Shift+click per point) or with ZBrush's action line.
 - **Auto Align**: finds the pose without any picked points (FPFH + RANSAC).
 - **ICP Refine**: trimmed point-to-plane ICP, optionally with scale, ignoring masked areas.
 - **Merge**: screened Poisson fusion of several aligned SubTools into a new SubTool.
@@ -71,11 +72,18 @@ top of ZBrush says what to do next.
 Both scans must be SubTools of the same tool, in Edit mode, with nothing hidden.
 
 1. Select the scan that should move, press **Set Source**. Select the reference, **Set Target**.
-2. **Pick Mode** switches to Move with the action line (press `Y` if the Gizmo shows instead).
-3. For each landmark: select the SubTool (Alt+click), click-drag a short action line that
-   *starts* on the landmark, press **Add Point**. The plugin files the point under Source or
-   Target by which SubTool is active. Pick the same landmarks in the same order on both, three
-   or more, spread out and not in one line. Solo mode helps when the scans overlap.
+2. Pick three or more matching landmarks, spread out and not in one line, in the same order
+   on both scans. Either way:
+   - **Pick In 3D View** (quickest): opens both scans side by side in their own window
+     (Source left in orange, Target right in grey). Shift+click a spot on the Source, then the
+     same spot on the Target, and repeat. Shift+right-click removes the last pick. Close the
+     window and the pairs are stored. The window can open behind ZBrush; check the taskbar.
+   - **In ZBrush**: **Pick Mode** switches to Move with the action line (press `Y` if the
+     Gizmo shows instead). For each landmark select the SubTool (Alt+click), click-drag a
+     short action line that *starts* on the landmark, and press **Add Point**. The point is
+     filed under Source or Target by which SubTool is active. Solo mode helps when the scans
+     overlap.
+3. Turn on **Allow Scale** if the scans differ in size.
 4. **Points + ICP** does the lot. Or **Align Points** first, then **ICP Refine** (repeatable).
 5. **Restore Source** steps back (5 levels).
 
@@ -153,6 +161,7 @@ server\icp_server.py     alignment server (file jobs in work\ipc, HTTP on 127.0.
 server\icp_core.py       alignment maths, GoZ/OBJ reading and vertex rewrite
 server\global_reg.py     Auto Align (FPFH + RANSAC global registration)
 server\merge.py          Merge (screened Poisson reconstruction, open3d)
+server\picker.py         Pick In 3D View window (open3d)
 tests\run_tests.py       maths tests + plugin end to end against a fake ZBrush module
 install.bat              one-time setup; run again after updating
 enable_autoload.bat      load the plugin at ZBrush startup

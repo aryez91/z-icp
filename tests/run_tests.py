@@ -138,6 +138,8 @@ def test_plugin_end_to_end(tmp):
     shutil.copytree(ROOT, proj, ignore=shutil.ignore_patterns("work", ".venv", "__pycache__"))
     with open(os.path.join(proj, "config.json"), "w") as f:
         json.dump({"python": sys.executable, "port": PORT}, f)
+    fake_picks = os.path.join(tmp, "fake_picks.json")
+    os.environ["ZICP_FAKE_PICKS"] = fake_picks  # the server inherits it (see picker.py)
     make_scene(False)
     sys.path.insert(0, os.path.join(proj, "plugin"))
     plugin = importlib.import_module("z_icp")
@@ -163,6 +165,20 @@ def test_plugin_end_to_end(tmp):
         return zbc.MESSAGES[-1] if zbc.MESSAGES else ""
 
     try:
+        # 0. Pick In 3D View: the window is replaced by "clicks" on the given points
+        truth, sp, tp = fresh(False)
+        with open(fake_picks, "w") as f:
+            json.dump({"source": np.asarray(sp[:4]).tolist(), "target": np.asarray(tp[:5]).tolist()}, f)  # one unmatched Target pick
+        zbc.click("Pick In 3D View")
+        os.remove(fake_picks)
+        got = plugin.STATE["src_points"], plugin.STATE["tgt_points"]
+        check("e2e: 3D view picks become the point pairs", len(got[0]) == len(got[1]) == 4
+              and np.abs(np.array(got[0]) - np.array(sp[:4])).max() < 0.05
+              and np.abs(np.array(got[1]) - np.array(tp[:4])).max() < 0.05,
+              f"{len(got[0])}/{len(got[1])} | {last()[:80]!r}")
+        zbc.click("Points + ICP")
+        check("e2e: Points + ICP after 3D picking", err(truth) < 0.01, f"{err(truth):.5f}")
+
         # 1. different export scale/offset per SubTool, points then ICP as separate steps
         truth, sp, tp = fresh(False)
         check("e2e: starts displaced", err(truth) > 0.5)
@@ -493,11 +509,18 @@ def test_plugin_end_to_end(tmp):
     print(open(os.path.join(work, "server.log")).read()[-600:])
 
 
+def test_picker():
+    import picker
+    s, t, ns, nt = picker.pair_up([3, 12, 5, 15, 7], 10)  # S T S T S
+    check("picker: pairs in pick order, extra pick dropped", (s, t, ns, nt) == ([3, 5], [2, 5], 3, 2))
+
+
 if __name__ == "__main__":
     tmp = tempfile.mkdtemp(prefix="zicp_")
     try:
         test_obj_roundtrip(tmp)
         test_core_math()
+        test_picker()
         test_plugin_end_to_end(tmp)
         print("\nALL TESTS PASSED")
     finally:

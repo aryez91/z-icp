@@ -34,7 +34,9 @@ Features:
 ## Install
 
 1. Download this repository (green **Code** button > **Download ZIP**, or `git clone`) and
-   unpack it somewhere permanent, for example `D:\Tools\Z-ICP`. Avoid `Program Files`.
+   unpack it somewhere permanent, for example `D:\Tools\Z-ICP`. Avoid `Program Files`:
+   Z-ICP writes its Python environment, settings and logs into its own folder, and Windows
+   blocks that there without admin rights.
 2. Double-click **`install.bat`**. It:
    - builds a Python environment in `server\.venv` with numpy, scipy and open3d,
    - writes `config.json` (which Python the plugin should start the server with),

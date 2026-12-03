@@ -74,7 +74,7 @@ Auto Align when both scans have the same size, or **2b** point pairs when the si
 **3** fine-tune with ICP, **4** merge if you want one mesh. After each step the note bar at the
 top of ZBrush says what to do next.
 
-## Ignore parts that differ: masking
+## Ignore noisy or bad areas: masking
 
 Two scans of the same object never match everywhere. One has scan noise, holes filled with
 blobs, bits of the floor, turntable or stand, or areas its method handles badly (thin parts,

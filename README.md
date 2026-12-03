@@ -222,6 +222,28 @@ in (exports and backups; safe to delete when you are done).
 `run_tests.bat` (or `server\.venv\Scripts\python.exe tests\run_tests.py`) runs the maths
 tests and drives the whole plugin against a fake `zbrush` module, no ZBrush needed.
 
+## Thanks
+
+Z-ICP stands on the work of these open-source projects:
+
+- [NumPy](https://github.com/numpy/numpy): all the array maths.
+- [SciPy](https://github.com/scipy/scipy): the KD-trees behind every nearest-neighbour search
+  in ICP, Auto Align and the point checks.
+- [Open3D](https://github.com/isl-org/Open3D): screened Poisson reconstruction for Merge, and
+  the Pick In 3D View window.
+- [Python](https://github.com/python/cpython), and the Python scripting Maxon added to ZBrush.
+
+And on these papers:
+
+- P. J. Besl and N. D. McKay, "A Method for Registration of 3-D Shapes" (1992): ICP.
+- Y. Chen and G. Medioni, "Object Modelling by Registration of Multiple Range Images" (1992):
+  point-to-plane ICP.
+- S. Umeyama, "Least-Squares Estimation of Transformation Parameters Between Two Point
+  Patterns" (1991): the point-pair fit, with scale.
+- R. B. Rusu, N. Blodow and M. Beetz, "Fast Point Feature Histograms (FPFH) for 3D
+  Registration" (2009): Auto Align.
+- M. Kazhdan and H. Hoppe, "Screened Poisson Surface Reconstruction" (2013): Merge.
+
 ## License
 
 [MIT](LICENSE)

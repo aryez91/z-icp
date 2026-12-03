@@ -3,7 +3,8 @@
 The server calls pick_pairs(); it runs this file as its own process, so the window cannot
 disturb the server and a crash in the graphics driver cannot take the server down.
 
-In the window the Source sits on the left (orange) and the Target on the right (grey).
+In the window the Source sits on the left (orange) and the Target on the right (grey),
+both shown at the same size whatever their real scale.
 Shift+left-click a spot on the Source, then the same spot on the Target, and repeat.
 Shift+right-click removes the last pick. Close the window when done.
 """
@@ -103,19 +104,20 @@ def _window(inp: str, out: str) -> None:
         return
     d = np.load(inp)
     sig = d["signs"]
-    clouds, gap = [], 0.0
+    # Each scan is shown at the same size (display only: the picks are returned by index, in
+    # the original coordinates), so a tiny photogrammetry mesh next to a full-size scan is
+    # just as easy to click. Side by side along X, centred in Y and Z, 15% gap.
+    clouds, x = [], 0.0
     parts = [(d["src"], d["src_n"], (1.0, 0.55, 0.15)), (d["tgt"], d["tgt_n"], (0.72, 0.74, 0.78))]
-    for pts, _, _ in parts:
-        ext = pts.max(axis=0) - pts.min(axis=0) if len(pts) else np.ones(3)
-        gap = max(gap, float(np.linalg.norm(ext)) * 0.08)
-    x = 0.0
-    for k, (pts, nrm, color) in enumerate(parts):
+    for pts, nrm, color in parts:
         v = pts * sig  # ZBrush's internal axes -> upright view
         lo, hi = v.min(axis=0), v.max(axis=0)
-        c = (lo + hi) / 2
-        shift = np.array([x - lo[0], -c[1], -c[2]])  # side by side along X, centred in Y/Z
-        x += (hi[0] - lo[0]) + gap
-        pc = o3d.geometry.PointCloud(o3d.utility.Vector3dVector(v + shift))
+        size = float(np.linalg.norm(hi - lo)) or 1.0
+        v = (v - (lo + hi) / 2) / size  # centred, diagonal 1
+        half = (hi[0] - lo[0]) / size / 2
+        v[:, 0] += x + half
+        x += 2 * half + 0.15
+        pc = o3d.geometry.PointCloud(o3d.utility.Vector3dVector(v))
         if len(nrm) == len(pts):
             pc.normals = o3d.utility.Vector3dVector(nrm * sig)
         pc.paint_uniform_color(color)

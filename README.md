@@ -75,7 +75,8 @@ Both scans must be SubTools of the same tool, in Edit mode, with nothing hidden.
 2. Pick three or more matching landmarks, spread out and not in one line, in the same order
    on both scans. Either way:
    - **Pick In 3D View** (quickest): opens both scans side by side in their own window
-     (Source left in orange, Target right in grey). Shift+click a spot on the Source, then the
+     (Source left in orange, Target right in grey, both shown at the same size whatever their
+     real scale). Shift+click a spot on the Source, then the
      same spot on the Target, and repeat. Shift+right-click removes the last pick. Close the
      window and the pairs are stored. The window can open behind ZBrush; check the taskbar.
    - **In ZBrush**: **Pick Mode** switches to Move with the action line (press `Y` if the

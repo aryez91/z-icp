@@ -9,7 +9,8 @@ and photogrammetry meshes, and works on the dense meshes those produce.
 
 Features:
 
-- **Point pairs**: pick three or more matching landmarks on both scans with the action line.
+- **Point pairs**: pick three or more matching landmarks on both scans, in a separate 3D
+  window (one Shift+click per point) or with ZBrush's action line.
 - **Auto Align**: finds the pose without any picked points (FPFH + RANSAC).
 - **ICP Refine**: trimmed point-to-plane ICP, optionally with scale, ignoring masked areas.
 - **Merge**: screened Poisson fusion of several aligned SubTools into a new SubTool.
@@ -40,12 +41,15 @@ Features:
 To load it by hand instead: **ZScript > Python Scripting > Load**, pick `plugin\z_icp.py`.
 
 The alignment server starts by itself the first time you align, and keeps running in the
-background (localhost only). **Stop Server** in the palette or `stop_server.bat` ends it.
+background (localhost only) and stops by itself a few seconds after ZBrush closes.
+**Stop Server** in the palette or `stop_server.bat` ends it sooner.
 
 ### Update
 
-Replace the files with the new version (keep `server\.venv` and `config.json` if you like),
-then run `install.bat` again to pick up any new packages.
+No need to reinstall. In ZBrush press **Stop Server** and close ZBrush, then unzip the new
+version over your existing folder and let it replace the files. Your Python environment
+(`server\.venv`), `config.json` and `work\` are not in the zip, so they stay. Run `install.bat`
+again only when the release notes say the requirements changed.
 
 ### Uninstall
 
@@ -71,17 +75,26 @@ top of ZBrush says what to do next.
 Both scans must be SubTools of the same tool, in Edit mode, with nothing hidden.
 
 1. Select the scan that should move, press **Set Source**. Select the reference, **Set Target**.
-2. **Pick Mode** switches to Move with the action line (press `Y` if the Gizmo shows instead).
-3. For each landmark: select the SubTool (Alt+click), click-drag a short action line that
-   *starts* on the landmark, press **Add Point**. The plugin files the point under Source or
-   Target by which SubTool is active. Pick the same landmarks in the same order on both, three
-   or more, spread out and not in one line. Solo mode helps when the scans overlap.
+2. Pick three or more matching landmarks, spread out and not in one line, in the same order
+   on both scans. Either way:
+   - **Pick In 3D View** (quickest): opens both scans side by side in their own window
+     (Source left in orange, Target right in grey, both shown at the same size whatever their
+     real scale). Shift+click a spot on the Source, then the
+     same spot on the Target, and repeat. Shift+right-click removes the last pick. Close the
+     window and the pairs are stored. The window can open behind ZBrush; check the taskbar.
+   - **In ZBrush**: **Pick Mode** switches to Move with the action line (press `Y` if the
+     Gizmo shows instead). For each landmark select the SubTool (Alt+click), click-drag a
+     short action line that *starts* on the landmark, and press **Add Point**. The point is
+     filed under Source or Target by which SubTool is active. Solo mode helps when the scans
+     overlap.
+3. **Allow Scale** (on by default) lets the point pairs and ICP fix a size difference. Turn it
+   off if the scans must keep their size.
 4. **Points + ICP** does the lot. Or **Align Points** first, then **ICP Refine** (repeatable).
 5. **Restore Source** steps back (5 levels).
 
 **Auto Align** needs no point pairs: it finds the Source's pose on the Target by itself and
 then runs ICP. Its search is rigid (no scaling), so both scans must already be at roughly the
-same scale (with **Allow Scale** on, the ICP that follows corrects small differences), and they need to share a fair part of their surface (roughly a third or more). Mask
+same scale (Auto Align never resizes; use point pairs with Allow Scale when the sizes differ), and they need to share a fair part of their surface (roughly a third or more). Mask
 away parts that differ; Ignore Masked applies here too. On symmetric shapes the first pose
 can be the wrong way round: **Next Candidate** steps through the other likely poses.
 
@@ -96,7 +109,7 @@ Assign hotkeys to **Add Point** the usual way (Ctrl+Alt+click the button).
 | Overlap % | Share of the Source expected to lie on the Target. Lower it for partial scans. |
 | Max Dist % | Matches farther apart than this % of the Target's size are ignored. 0 = off. Starts 3x looser and tightens. |
 | Samples K | Thousands of Source points used per iteration. |
-| Allow Scale | Point pairs and ICP may also resize the Source. ICP measures the scale over the whole overlapping surface (tens of thousands of points), so it is far more reliable than the picks alone; use it to bring photogrammetry to a scanner's true scale. Off = rigid. |
+| Allow Scale | On by default. Point pairs, Points + ICP and ICP Refine may also resize the Source; Auto Align never does. ICP measures the scale over the whole overlapping surface (tens of thousands of points), so it is far more reliable than the picks alone; use it to bring photogrammetry to a scanner's true scale. Off = rigid. |
 | Pt To Plane | Point-to-plane ICP (default). Off = point-to-point, for very noisy data. |
 | Ignore Masked | ICP leaves out masked areas on both SubTools, so parts that differ between the scans cannot pull the fit. The whole Source still moves; point pairs are unaffected. The result message reports how many points were ignored. In OBJ mode a SubTool without polypaint exports no mask. |
 | Binary Export | Exchange meshes as binary GoZ instead of OBJ text (faster on big scans). The first run exports the Source both ways and compares; if anything differs it switches itself off and uses OBJ. Toggle it off and on to re-check. |
@@ -153,6 +166,7 @@ server\icp_server.py     alignment server (file jobs in work\ipc, HTTP on 127.0.
 server\icp_core.py       alignment maths, GoZ/OBJ reading and vertex rewrite
 server\global_reg.py     Auto Align (FPFH + RANSAC global registration)
 server\merge.py          Merge (screened Poisson reconstruction, open3d)
+server\picker.py         Pick In 3D View window (open3d)
 tests\run_tests.py       maths tests + plugin end to end against a fake ZBrush module
 install.bat              one-time setup; run again after updating
 enable_autoload.bat      load the plugin at ZBrush startup

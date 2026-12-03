@@ -721,6 +721,20 @@ def run_merge(job: dict, progress=None) -> dict:
     }
 
 
+def _run_pick(src, tgt, Vs, Vt, signs, sign_source, prog, t_start) -> dict:
+    """Opens the 3D window to pick point pairs; returns them in ZBrush's internal space."""
+    import picker  # noqa: E402  (same folder; only needed here)
+    prog(0.3, "Pick point pairs in the 3D window, then close it")
+    try:
+        sp, tp, note = picker.pick_pairs(Vs, _normals(src, Vs), Vt, _normals(tgt, Vt),
+                                         view_signs=DEFAULT_SIGNS)
+    except picker.PickError as e:
+        raise AlignError(str(e))
+    return {"mode": "pick", "source_points": sp, "target_points": tp, "note": note,
+            "signs": list(signs), "sign_source": sign_source,
+            "seconds": round(time.time() - t_start, 2)}
+
+
 def run_alignment(job: dict, progress=None) -> dict:
     if job.get("mode") == "merge":
         return run_merge(job, progress)
@@ -731,10 +745,10 @@ def run_alignment(job: dict, progress=None) -> dict:
             progress(float(frac), text)
 
     mode = job.get("mode", "points_icp")
-    if mode not in ("points", "icp", "points_icp", "auto"):
+    if mode not in ("points", "icp", "points_icp", "auto", "pick"):
         raise AlignError(f"Unknown mode {mode!r}")
     use_points = mode in ("points", "points_icp")
-    use_icp = mode != "points"
+    use_icp = mode not in ("points", "pick")
     rng = np.random.default_rng(7)
 
     timing = {}
@@ -820,6 +834,9 @@ def run_alignment(job: dict, progress=None) -> dict:
         Ms, Mt = Mapping(), Mapping()
 
     Vs = Ms.to_internal(src.verts)
+    if mode == "pick":
+        return _run_pick(src, tgt, Vs, Mt.to_internal(tgt.verts), signs, sign_source, prog,
+                         t_start)
     T = np.eye(4)
     result: dict = {"mode": mode}
 
@@ -833,6 +850,8 @@ def run_alignment(job: dict, progress=None) -> dict:
             "max": float(err.max()),
             "per_pair": [float(e) for e in err],
             "scale": float(np.cbrt(abs(np.linalg.det(T[:3, :3])))),
+            # what the pairs say about size even when scaling is off (for a hint)
+            "scale_estimate": float(np.cbrt(abs(np.linalg.det(umeyama(sp, tp, True)[:3, :3])))),
         }
 
     if use_icp:

@@ -28,7 +28,7 @@ import urllib.request
 
 import zbrush.commands as zbc
 
-__version__ = "1.1.0"
+__version__ = "1.2.0"
 
 TITLE = "Z-ICP"
 ROOT = "ZPlugin:Z-ICP"
@@ -71,9 +71,11 @@ SLIDERS = {
                             "least support (bridged holes). 0 keeps it watertight."),
 }
 SWITCHES = {
-    "Allow Scale": (False, "Point pairs and ICP may also change the Source's size, e.g. to "
-                           "fit photogrammetry to a scanner's true scale. ICP measures the "
-                           "scale over the whole overlapping surface."),
+    "Allow Scale": (True, "Point pairs and ICP may also change the Source's size, e.g. to "
+                          "fit photogrammetry to a scanner's true scale. ICP measures the "
+                          "scale over the whole overlapping surface. Auto Align and Next "
+                          "Candidate always keep the size (they are for scans at the same "
+                          "scale). Turn off to keep the size in Points + ICP and ICP Refine too."),
     "Pt To Plane": (True, "Point-to-plane ICP (slides along surfaces, converges faster). "
                           "Turn off for very noisy scans."),
     "Ignore Masked": (True, "ICP skips masked areas on both SubTools, so parts that differ "
@@ -387,7 +389,7 @@ def _start_server() -> None:
     # -I and a cleaned environment: ZBrush puts its own Python 3.11 library on PYTHONPATH,
     # which crashes any other Python version that inherits it.
     cmd = [_python_exe(), "-I", SERVER_SCRIPT, "--port", str(int(CONFIG.get("port", 8765))),
-           "--workdir", WORK_DIR]
+           "--workdir", WORK_DIR, "--parent-pid", str(os.getpid())]  # quits with ZBrush
     env = {k: v for k, v in os.environ.items() if not k.upper().startswith("PYTHON")}
     _log("starting server:", cmd)
     try:
@@ -478,6 +480,25 @@ def _inv_sim4(T):
     return [R[0] + [t[0]], R[1] + [t[1]], R[2] + [t[2]], [0.0, 0.0, 0.0, 1.0]]
 
 
+def _store_picks(result: dict, src_file: str, src_alt, restore_idx: int) -> str:
+    """Keeps the pairs picked in the 3D window as the Source/Target landmarks."""
+    _remove(src_file, src_alt)
+    _try(lambda: zbc.select_subtool(restore_idx))
+    sp, tp = result.get("source_points") or [], result.get("target_points") or []
+    extra = f"\n{result['note']}" if result.get("note") else ""
+    if not sp:
+        zbc.message_ok("No point pairs were picked, so the points are unchanged." + extra, TITLE)
+        return ""
+    STATE["src_points"], STATE["tgt_points"] = sp, tp
+    _save_state()
+    _refresh_counts()
+    if len(sp) < 3 or extra:
+        zbc.message_ok(f"{len(sp)} point pair{'s' if len(sp) != 1 else ''} picked." + extra +
+                       ("\nAt least 3 are needed: press Pick In 3D View again." if len(sp) < 3
+                        else ""), TITLE)
+    return f"{TITLE}: {len(sp)} point pairs picked in the 3D view."
+
+
 def _align(mode: str, force_obj: bool = False, init=None, candidate=None) -> None:
     src_idx = _index_of(STATE["source_id"], "Source")
     tgt_idx = _index_of(STATE["target_id"], "Target")
@@ -516,7 +537,7 @@ def _align(mode: str, force_obj: bool = False, init=None, candidate=None) -> Non
         _status(f"{TITLE}: exporting Target...", 0.02)
         tgt_info = _subtool_info(tgt_idx)
         stamp_tgt = {"id": STATE["target_id"], "file": tgt_file, "info": tgt_info}
-        ignore_masked = _switch("Ignore Masked") and mode != "points"
+        ignore_masked = _switch("Ignore Masked") and mode not in ("points", "pick")
         # A mask change is invisible from here, so the Target is always re-exported when masks
         # matter (cheap in binary; the server still reuses its search tree if nothing changed).
         reused = (_switch("Reuse Target") and not ignore_masked
@@ -552,7 +573,8 @@ def _align(mode: str, force_obj: bool = False, init=None, candidate=None) -> Non
         "target_points": STATE["tgt_points"] if use_pts else [],
         "shared_mapping": shared,
         "signs": STATE.get("signs"),
-        "allow_scale": _switch("Allow Scale"),
+        # Auto Align is the same-scale path: it and its candidates never resize the Source
+        "allow_scale": _switch("Allow Scale") and mode != "auto" and candidate is None,
         "ignore_masked": ignore_masked,
         "init_transform": init,
         "icp": {
@@ -571,8 +593,10 @@ def _align(mode: str, force_obj: bool = False, init=None, candidate=None) -> Non
             _disable_goz(str(e))
             return _align(mode, True, init, candidate)
         raise
-    _log("result:", {k: v for k, v in result.items() if k != "sign_scores"})
+    _log("result:", {k: v for k, v in result.items() if k not in ("sign_scores",)})
     t_solve = time.time()
+    if mode == "pick":
+        return _store_picks(result, src_file, src_alt, restore_idx)
 
     # keep the untouched export as the undo step (as OBJ while GoZ is still unproven), named
     # after the SubTool so restoring it does not rename the SubTool either
@@ -646,6 +670,12 @@ def _align(mode: str, force_obj: bool = False, init=None, candidate=None) -> Non
                      f"worst {lm['max'] * u:.4g}")
         if abs(lm.get("scale", 1.0) - 1.0) > 1e-9:
             lines.append(f"Source scaled by {lm['scale']:.5f}")
+        est = float(lm.get("scale_estimate", 1.0))
+        if not _switch("Allow Scale") and abs(est - 1.0) > 0.01:
+            rel = (1.0 / est - 1.0) * 100  # est resizes the Source onto the Target
+            warn += (f"\n\nThe point pairs suggest the Source is {abs(rel):.1f}% "
+                     f"{'larger' if rel > 0 else 'smaller'} than the Target. If the scans should match in size, turn on Allow Scale, press "
+                     "Restore Source and align again.")
     ic = result.get("icp")
     if ic:
         lines.append(f"ICP: {ic['iterations']} iterations"
@@ -655,6 +685,11 @@ def _align(mode: str, force_obj: bool = False, init=None, candidate=None) -> Non
             sc_total = ic["scale_change"] * (lm.get("scale", 1.0) if lm else 1.0)
             lines.append(f"Scale: Source resized by {sc_total:.5f} "
                          f"({(sc_total - 1) * 100:+.2f}%), measured over the whole overlap.")
+        elif not ic["converged"] and ic["iterations"] >= int(_slider("ICP Iterations")):
+            warn += ("\n\nICP did not settle within the iteration limit. If the scans differ "
+                     "in size, turn on Allow Scale; otherwise improve the starting position "
+                     "(better point pairs or Auto Align) and press ICP Refine.")
+        if ic.get("scaled"):
             if abs(sc_total - 1) > 0.10:
                 warn += ("\n\nWARNING: that is a large size change. If both scans should "
                          "have the same scale, turn Allow Scale off and Restore Source.")
@@ -688,11 +723,11 @@ def _next_step() -> str:
     ns, nt = len(STATE.get("src_points") or []), len(STATE.get("tgt_points") or [])
     if ns or nt:
         if ns >= 3 and ns == nt:
-            return "Next: Points + ICP (turn on Allow Scale if the sizes differ)."
+            return "Next: Points + ICP (Allow Scale on fixes a size difference)."
         return ("Next: pick the same landmarks in the same order on both, 3 or more "
-                f"(Source {ns} / Target {nt}).")
-    return ("Next: same scale? press Auto Align. Different scale? Pick Mode and pick "
-            "point pairs.")
+                f"(Source {ns} / Target {nt}), or use Pick In 3D View.")
+    return ("Next: same scale? press Auto Align. Different scale? Pick In 3D View and "
+            "pick 3+ point pairs.")
 
 
 def _guard(fn):
@@ -822,6 +857,11 @@ def on_add_point(sender: str):
     _log(f"point {name} #{len(pts)}: {p}")
     return (f"{TITLE}: {name} point #{len(pts)} added   "
             f"(Source {len(STATE['src_points'])} / Target {len(STATE['tgt_points'])})")
+
+
+@_guard
+def on_pick_3d(sender: str):
+    return _align("pick")
 
 
 @_guard
@@ -1171,8 +1211,12 @@ def build_ui() -> None:
     button("Next Candidate", "Try Auto Align's next most likely pose, for symmetric shapes "
                              "that landed the wrong way round.", on_next_candidate, 0.5)
     header("2b - Other Scale - Points", "When the sizes differ (photogrammetry without scale) "
-           "or Auto Align fails: pick 3 or more matching landmarks on both scans, turn on "
-           "Allow Scale, then press Points + ICP.")
+           "or Auto Align fails: Pick In 3D View (or Pick Mode + Add Point) for 3 or more "
+           "matching landmarks, then press Points + ICP. Allow Scale (on by default) fixes the "
+           "size.")
+    button("Pick In 3D View", "Open both scans side by side in their own window: Shift+click "
+           "a spot on the Source (left), then the same spot on the Target (right), 3 or more "
+           "times, then close the window. Replaces the points picked so far.", on_pick_3d)
     button("Pick Mode", "Switch to Move with the action line, used to pick landmark points.",
            on_pick_mode, 0.5)
     button("Draw Mode", "Leave Pick Mode: back to normal Draw mode for sculpting and masking "

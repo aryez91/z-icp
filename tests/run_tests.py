@@ -138,6 +138,8 @@ def test_plugin_end_to_end(tmp):
     shutil.copytree(ROOT, proj, ignore=shutil.ignore_patterns("work", ".venv", "__pycache__"))
     with open(os.path.join(proj, "config.json"), "w") as f:
         json.dump({"python": sys.executable, "port": PORT}, f)
+    fake_picks = os.path.join(tmp, "fake_picks.json")
+    os.environ["ZICP_FAKE_PICKS"] = fake_picks  # the server inherits it (see picker.py)
     make_scene(False)
     sys.path.insert(0, os.path.join(proj, "plugin"))
     plugin = importlib.import_module("z_icp")
@@ -150,6 +152,7 @@ def test_plugin_end_to_end(tmp):
                             signs=signs, undo=[], target_cache=None, merge=[], auto=None,
                             goz={"ok": goz, "sign_rel": [1, 1, 1]} if not isinstance(goz, dict) else goz)
         plugin.build_ui()
+        zbc.set(plugin._item("Allow Scale"), 0)  # most cases below test rigid alignment
         zbc.select_subtool(1); zbc.click("Set Source")
         zbc.select_subtool(0); zbc.click("Set Target")
         return truth, sp, tp
@@ -163,6 +166,22 @@ def test_plugin_end_to_end(tmp):
         return zbc.MESSAGES[-1] if zbc.MESSAGES else ""
 
     try:
+        plugin.build_ui()
+        check("e2e: Allow Scale is on by default", plugin._switch("Allow Scale"))
+        # 0. Pick In 3D View: the window is replaced by "clicks" on the given points
+        truth, sp, tp = fresh(False)
+        with open(fake_picks, "w") as f:
+            json.dump({"source": np.asarray(sp[:4]).tolist(), "target": np.asarray(tp[:5]).tolist()}, f)  # one unmatched Target pick
+        zbc.click("Pick In 3D View")
+        os.remove(fake_picks)
+        got = plugin.STATE["src_points"], plugin.STATE["tgt_points"]
+        check("e2e: 3D view picks become the point pairs", len(got[0]) == len(got[1]) == 4
+              and np.abs(np.array(got[0]) - np.array(sp[:4])).max() < 0.05
+              and np.abs(np.array(got[1]) - np.array(tp[:4])).max() < 0.05,
+              f"{len(got[0])}/{len(got[1])} | {last()[:80]!r}")
+        zbc.click("Points + ICP")
+        check("e2e: Points + ICP after 3D picking", err(truth) < 0.01, f"{err(truth):.5f}")
+
         # 1. different export scale/offset per SubTool, points then ICP as separate steps
         truth, sp, tp = fresh(False)
         check("e2e: starts displaced", err(truth) > 0.5)
@@ -288,7 +307,13 @@ def test_plugin_end_to_end(tmp):
             truth, sp, tp = fresh(False, goz=goz)
             G2 = rigid(150, (0.6, 0.2, 1), (1.5, 0.3, -0.8))
             zbc.SUBTOOLS[1].verts = icp_core.apply(G2, truth)
+            zbc.set(plugin._item("Allow Scale"), 1)  # must not matter: Auto Align is rigid
             zbc.click("Auto Align")
+            zbc.set(plugin._item("Allow Scale"), 0)
+            log = open(plugin.LOG_FILE, encoding="utf-8").read()
+            check(f"e2e: Auto Align stays rigid with Allow Scale on ({label})",
+                  "'allow_scale': False" in [l for l in log.splitlines()
+                                             if "job: {'mode': 'auto'" in l][-1])
             e = err(truth)
             check(f"e2e: Auto Align ({label})", e < 0.004 and "pose 1 of" in last(), f"max err {e:.5f} | {last()[:120]!r}")
         n_c = len(plugin.STATE["auto"]["candidates"])
@@ -414,6 +439,8 @@ def test_plugin_end_to_end(tmp):
             else:
                 check("e2e: without Allow Scale the size is kept",
                       abs(size_ratio - 1.03) < 0.002 and "resized" not in last(), f"size ratio {size_ratio:.5f}")
+                check("e2e: size difference without Allow Scale is pointed out",
+                      "turn on Allow Scale" in last() and "larger than the Target" in last(), repr(last()[-200:]))
         zbc.set(plugin._item("Allow Scale"), 0)
 
         # 2j. SubTool names survive alignment, restore and merge; big files sit next to the ZTL
@@ -493,11 +520,43 @@ def test_plugin_end_to_end(tmp):
     print(open(os.path.join(work, "server.log")).read()[-600:])
 
 
+def test_server_follows_zbrush(tmp):
+    """The server quits by itself once the process that started it (ZBrush) is gone."""
+    fake_zbrush = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    work = os.path.join(tmp, "follow")
+    srv = subprocess.Popen([sys.executable, "-I", os.path.join(ROOT, "server", "icp_server.py"),
+                            "--port", str(PORT + 1), "--workdir", work,
+                            "--parent-pid", str(fake_zbrush.pid)],
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        time.sleep(4)
+        alive_before = srv.poll() is None
+        fake_zbrush.kill(); fake_zbrush.wait()
+        try:
+            srv.wait(timeout=15)
+        except subprocess.TimeoutExpired:
+            pass
+        check("server: keeps running while ZBrush runs", alive_before)
+        check("server: stops when ZBrush closes", srv.poll() is not None)
+    finally:
+        for p in (srv, fake_zbrush):
+            if p.poll() is None:
+                p.kill()
+
+
+def test_picker():
+    import picker
+    s, t, ns, nt = picker.pair_up([3, 12, 5, 15, 7], 10)  # S T S T S
+    check("picker: pairs in pick order, extra pick dropped", (s, t, ns, nt) == ([3, 5], [2, 5], 3, 2))
+
+
 if __name__ == "__main__":
     tmp = tempfile.mkdtemp(prefix="zicp_")
     try:
         test_obj_roundtrip(tmp)
         test_core_math()
+        test_picker()
+        test_server_follows_zbrush(tmp)
         test_plugin_end_to_end(tmp)
         print("\nALL TESTS PASSED")
     finally:

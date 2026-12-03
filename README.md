@@ -14,7 +14,7 @@ Features:
 - **Auto Align**: finds the pose without any picked points (FPFH + RANSAC).
 - **ICP Refine**: trimmed point-to-plane ICP, optionally with scale, ignoring masked areas.
 - **Masking**: mask the parts that differ between the scans (a moved arm, a different
-  hairstyle, a hoop, scan noise) and Z-ICP aligns on the rest.
+  hairstyle, a prop, scan noise) and Z-ICP aligns on the rest.
 - **Merge**: screened Poisson fusion of several aligned SubTools into a new SubTool.
 - Only vertex positions are changed, so topology, polypaint, masks and SubTool names survive.
 - **Restore Source** undoes the last alignments (5 levels).

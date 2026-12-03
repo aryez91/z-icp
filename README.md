@@ -45,8 +45,10 @@ background (localhost only). **Stop Server** in the palette or `stop_server.bat`
 
 ### Update
 
-Replace the files with the new version (keep `server\.venv` and `config.json` if you like),
-then run `install.bat` again to pick up any new packages.
+No need to reinstall. In ZBrush press **Stop Server** and close ZBrush, then unzip the new
+version over your existing folder and let it replace the files. Your Python environment
+(`server\.venv`), `config.json` and `work\` are not in the zip, so they stay. Run `install.bat`
+again only when the release notes say the requirements changed.
 
 ### Uninstall
 

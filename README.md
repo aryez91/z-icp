@@ -31,6 +31,12 @@ Features:
   your other Python setups are not touched.
 - About 1 GB of disk for that environment, plus room for exports of your scans.
 
+## Video tutorial
+
+Setup and a full walkthrough, from install to an aligned scan:
+
+[![Z-ICP setup and usage tutorial on YouTube](https://img.youtube.com/vi/hLVz1aMV-5w/hqdefault.jpg)](https://youtu.be/hLVz1aMV-5w)
+
 ## Install
 
 1. Download this repository (green **Code** button > **Download ZIP**, or `git clone`) and

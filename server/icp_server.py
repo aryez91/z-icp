@@ -33,7 +33,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import icp_core  # noqa: E402
 
-VERSION = "1.2.0"
+VERSION = "1.3.0"
 JOBS: dict[str, dict] = {}
 JOBS_LOCK = threading.Lock()
 WORK_LOCK = threading.Lock()  # one alignment at a time

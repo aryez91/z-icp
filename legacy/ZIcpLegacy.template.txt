@@ -295,6 +295,8 @@
 		[FileNameSetNext, #zPath1]
 		[IPress, "Tool:Import"]
 		[FileNameSetNext, ""]
+		// let ZBrush finish the import before measuring the result
+		[IUpdate, 1, 1]
 		[VarSet, zWarn, ""]
 		[VarSet, zCnt, 0]
 		[Mesh3DGet, 0, , , zCnt]
@@ -323,7 +325,8 @@
 				[If, zTmp > zDiff, [VarSet, zDiff, zTmp]]
 			, zJ]
 			[If, zDiff > (zSize * 0.01),
-				[VarSet, zWarn, "WARNING: the imported SubTool is not where it should be. Use Restore Source if it looks wrong."]
+				[VarSet, zTmp, INT(zDiff / zSize * 1000) / 10]
+				[VarSet, zWarn, [StrMerge, "WARNING: the imported SubTool's bounding box is ", zTmp, "% away from where it should be. Use Restore Source if it looks wrong. (Self Test helps to find out why.)"]]
 			]
 		]
 		[If, [StrLength, #zWarn] > 0,

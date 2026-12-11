@@ -551,6 +551,8 @@ class Bridge:
                 auto["index"] = candidate
         if result.get("sign_source") == "picked-points":
             st["signs"] = result["signs"]
+        st["last_check"] = {"source_bbox_before": si["bbox"], "expected_bbox": result.get("expected_bbox"),
+                            "shared_mapping": shared, "mode": mode}
         st.setdefault("trash", []).append(out_file)  # imported by ZBrush right after this
         self.save()
         msg = self.summary(mode, candidate, result, bool(r[38]), int(round(r[34])),
@@ -594,7 +596,9 @@ class Bridge:
         mk = result.get("masked")
         if mk and (mk["source"] or mk["target"]):
             lines.append(f"Masked ignored: {mk['source']:,} / {mk['target']:,}")
-        lines.append(f"Time {seconds:.1f} s")
+        tm = result.get("timing") or {}
+        read = float(tm.get("read_source", 0)) + float(tm.get("read_target", 0)) + float(tm.get("write", 0))
+        lines.append(f"Helper {seconds:.1f} s (mesh files {read:.1f} s), not counting ZBrush's export/import")
         full = "\n".join(lines + warn)
         if len(full) > MSG_MAX:  # keep the warnings, drop detail lines from the end
             while lines and len("\n".join(lines + warn)) > MSG_MAX:
@@ -615,8 +619,10 @@ class Bridge:
                f"export scale/offset: {r[17:21]}",
                f"transpose shown: {r[9]}   start: {r[6:9]}   length: {r[32]}",
                f"data folder: {self.data_dir(tool_path)}",
-               f"state: {json.dumps({k: v for k, v in self.state.items() if k != 'undo'})}",
-               f"undo steps: {len(self.state['undo'])}"]
+               f"state: {json.dumps({k: v for k, v in self.state.items() if k not in ('undo', 'last_check')})}",
+               f"undo steps: {len(self.state['undo'])}",
+               f"last alignment (bbox ZBrush reported before, bbox expected after import): "
+               f"{json.dumps(self.state.get('last_check'))}"]
         path = self.p("selftest.txt")
         with open(path, "w", encoding="utf-8") as f:
             f.write("\n".join(rep) + "\n")

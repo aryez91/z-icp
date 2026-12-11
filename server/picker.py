@@ -82,16 +82,35 @@ def pick_pairs(src_pts, src_nrm, tgt_pts, tgt_nrm, view_signs=(1.0, -1.0, -1.0),
 
 
 def _foreground(title: str) -> None:
-    """Best effort: bring the new window in front of ZBrush (Windows only)."""
+    """Best effort: bring the new window in front of ZBrush (Windows only).
+
+    Windows does not let a background process take the focus, so SetForegroundWindow alone
+    usually leaves the window behind ZBrush. Making it topmost for a moment puts it on top
+    anyway, and a synthetic Alt press lets SetForegroundWindow give it the focus too."""
     if os.name != "nt":
         return
     try:
         import ctypes
+        import time
         u = ctypes.windll.user32
-        h = u.FindWindowW(None, title)
-        if h:
-            u.ShowWindow(h, 9)  # SW_RESTORE
-            u.SetForegroundWindow(h)
+        h = 0
+        for _ in range(40):  # the window can take a moment to appear
+            h = u.FindWindowW(None, title)
+            if h:
+                break
+            time.sleep(0.05)
+        if not h:
+            return
+        u.ShowWindow(h, 9)  # SW_RESTORE
+        flags = 0x0001 | 0x0002 | 0x0040  # SWP_NOSIZE | SWP_NOMOVE | SWP_SHOWWINDOW
+        u.SetWindowPos(h, -1, 0, 0, 0, 0, flags)  # HWND_TOPMOST
+        u.SetWindowPos(h, -2, 0, 0, 0, 0, flags)  # HWND_NOTOPMOST: stays on top, not pinned
+        u.keybd_event(0x12, 0, 0, 0)  # Alt down / up
+        u.keybd_event(0x12, 0, 2, 0)
+        u.SetForegroundWindow(h)
+        u.BringWindowToTop(h)
+        if u.GetForegroundWindow() != h:
+            u.FlashWindow(h, True)  # at least blink in the taskbar
     except Exception:
         pass
 

@@ -24,7 +24,8 @@ Features:
 ## Requirements
 
 - **Windows** (the installer and helper scripts are `.bat` files).
-- **ZBrush 2026 or 2027**, which have Python scripting.
+- **ZBrush 2026 or 2027**, which have Python scripting. For **ZBrush 2021 to 2025** use
+  [Z-ICP Legacy](#zbrush-2021-to-2025-z-icp-legacy) (a ZScript version, test stage).
 - **Python 3.10 to 3.13, 64-bit**, from [python.org](https://www.python.org/downloads/windows/)
   (or Miniconda). This runs the alignment server; ZBrush's own Python has no numpy. The
   installer puts numpy, scipy and open3d into a private environment inside this folder, so
@@ -81,6 +82,47 @@ The palette is laid out in the order you use it: **1** pick Source and Target, t
 Auto Align when both scans have the same size, or **2b** point pairs when the sizes differ,
 **3** fine-tune with ICP, **4** merge if you want one mesh. After each step the note bar at the
 top of ZBrush says what to do next.
+
+## ZBrush 2021 to 2025: Z-ICP Legacy
+
+ZBrush got Python scripting only in 2026. For older versions (2021 to 2025, Pixologic and
+Maxon builds alike) there is **Z-ICP Legacy**, a ZScript plugin that adds
+**ZPlugin > Z-ICP Legacy**. The alignment is the same code; a small Python helper does the
+maths and keeps the state, and the plugin starts it by itself on the first button press.
+
+**Status: test stage.** It is built and tested against a stand-in for ZBrush, but has not yet
+been run in every ZBrush version. Please report what works and what does not.
+
+Install (Windows, same Python requirement as above):
+
+1. Unpack Z-ICP somewhere permanent (not `Program Files`), and double-click
+   **`install_legacy.bat`**. It builds the Python environment and writes
+   `legacy\build\ZIcpLegacy.txt` with your folder's path in it.
+2. In ZBrush: **ZScript > Load** and pick `legacy\build\ZIcpLegacy.txt`. The palette appears
+   under **ZPlugin > Z-ICP Legacy**, and ZBrush saves a compiled `ZIcpLegacy.zsc` next to it.
+3. To have it at every start, run **`legacy\copy_to_zbrush.bat`** once. It copies the `.zsc`
+   into your ZBrush's `ZStartup\ZPlugs64` folder (it asks for administrator rights, since
+   ZBrush lives in Program Files). Or copy it there by hand.
+
+If you move the Z-ICP folder, run `install_legacy.bat` again and repeat steps 2 and 3.
+
+What it has: Set Source / Target, Swap, Auto Align and Next Candidate, Pick In 3D View, Pick
+Mode with Add Point / Undo Point / Clear Points, Align Points, Points + ICP, ICP Refine,
+Restore Source (5 steps), Allow Scale, Pt To Plane, Ignore Masked and the ICP sliders.
+Use it like the [Quick start](#quick-start) above.
+
+Differences from the ZBrush 2026 version:
+
+- **No Merge** yet, and no Binary Export: meshes are exchanged as OBJ, which is slower on very
+  big scans. With OBJ a SubTool's mask only comes along when the SubTool has polypaint, so for
+  **Ignore Masked** give masked SubTools polypaint (any fill colour).
+- Result messages are short (ZScript strings hold 255 characters). Longer reports go to
+  `work\legacy\report.txt`; the log is `work\legacy\helper.log`.
+- The helper (`server\legacy_bridge.py`) runs in the background and stops by itself a few
+  seconds after ZBrush closes. **Stop Helper** ends it sooner, **Check Helper** shows whether
+  it runs. A console window may flash when it starts.
+- If the plugin says the helper did not start, double-click `legacy\start_helper.bat` and
+  press the button again.
 
 ## Ignore noisy or bad areas: masking
 
@@ -196,6 +238,9 @@ server\icp_core.py       alignment maths, GoZ/OBJ reading and vertex rewrite
 server\global_reg.py     Auto Align (FPFH + RANSAC global registration)
 server\merge.py          Merge (screened Poisson reconstruction, open3d)
 server\picker.py         Pick In 3D View window (open3d)
+server\legacy_bridge.py  helper for Z-ICP Legacy (ZBrush 2021 to 2025)
+legacy\                  Z-ICP Legacy: ZScript plugin template, start/copy scripts
+install_legacy.bat       one-time setup of Z-ICP Legacy
 tests\run_tests.py       maths tests + plugin end to end against a fake ZBrush module
 install.bat              one-time setup; run again after updating
 enable_autoload.bat      load the plugin at ZBrush startup

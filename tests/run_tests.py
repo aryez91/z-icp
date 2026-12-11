@@ -550,6 +550,128 @@ def test_picker():
     check("picker: pairs in pick order, extra pick dropped", (s, t, ns, nt) == ([3, 5], [2, 5], 3, 2))
 
 
+def test_legacy(tmp):
+    """Z-ICP Legacy: the ZScript plugin's mirror (tests/legacy_client.py) against the helper."""
+    import re
+    sys.path.insert(0, os.path.join(ROOT, "legacy"))
+    import make_plugin
+    from legacy_client import Client
+    import legacy_bridge as lb
+
+    # the ZScript itself: placeholders filled in, brackets balanced, routines defined first
+    proj = os.path.join(tmp, "legacy proj")
+    os.makedirs(proj)
+    out = make_plugin.build(proj, os.path.join(tmp, "zsbuild"))
+    zs = open(out, encoding="utf-8").read()
+    check("legacy: plugin paths filled in", "@@" not in zs and os.path.join(proj, "work", "legacy") in zs)
+    code = re.sub(r'"[^"\n]*"', '""', zs)
+    code = re.sub(r"//[^\n]*", "", code)
+    depth = 0
+    for ch in code:
+        depth += {"[": 1, "]": -1}.get(ch, 0)
+        if depth < 0:
+            break
+    check("legacy: ZScript brackets balance", depth == 0, str(depth))
+    defined, late = [], []
+    for m in re.finditer(r"\[(RoutineDef|RoutineCall),\s*(\w+)", code):
+        if m.group(1) == "RoutineDef":
+            defined.append(m.group(2))
+        elif m.group(2) not in defined:
+            late.append(m.group(2))
+    check("legacy: ZScript routines defined before use", not late, str(late))
+    strings = re.findall(r'"([^"\n]*)"', zs)
+    check("legacy: ZScript strings fit 255 characters", max(map(len, strings)) <= 255)
+    check("legacy: message fitting", len(lb.fit_message("x" * 40 + "\n" + "y" * 300)) <= 250
+          and lb.fit_message("a\nb") == "a\nb")
+
+    # end to end with the helper as a separate process, started like ZBrush would
+    shutil.copytree(os.path.join(ROOT, "server"), os.path.join(proj, "server"),
+                    ignore=shutil.ignore_patterns(".venv", "__pycache__"))
+    os.environ["ZICP_FAKE_PICKS"] = os.path.join(tmp, "legacy_picks.json")  # the helper inherits it
+    c = Client(proj)
+    truth, sp, tp = make_scene(False)
+    zbc.TOOL_DIR = os.path.join(tmp, "scans")
+    os.makedirs(zbc.TOOL_DIR)
+    try:
+        c.align(2)
+        check("legacy: helper started on first use", c.launches == 1)
+        check("legacy: needs Source first", "No Source" in c.messages[-1], c.messages[-1])
+        zbc.select_subtool(1); c.simple(lb.A_SET_SOURCE)
+        zbc.select_subtool(0); c.simple(lb.A_SET_TARGET)
+        c.align(1)
+        check("legacy: needs point pairs", "At least 3" in c.messages[-1], c.messages[-1])
+        fake_picks = os.path.join(tmp, "legacy_picks.json")
+        with open(fake_picks, "w") as f:
+            json.dump({"source": np.asarray(sp[:4]).tolist(), "target": np.asarray(tp[:4]).tolist()}, f)
+        c.align(5)
+        os.remove(fake_picks)
+        check("legacy: pick in 3D view", c.counts == (4, 4) and "4 point pairs picked" in c.messages[-1],
+              f"{c.counts} {c.messages[-1]!r}")
+        c.simple(lb.A_CLEAR)
+        for i in range(4):
+            zbc.select_subtool(1); c.add_point(sp[i])
+            zbc.select_subtool(0); c.add_point(tp[i])
+        check("legacy: point counters", c.counts == (4, 4), str(c.counts))
+        check("legacy: helper reused", c.launches == 1)
+        c.settings["Allow Scale"] = 0
+        c.align(1)
+        e1 = err(truth)
+        check("legacy: align points", e1 < 0.05 and "Pairs: 4" in c.messages[-1], f"{e1:.4f} {c.messages[-1]!r}")
+        check("legacy: SubTool keeps its name", zbc.SUBTOOLS[1].name == "SubTool202")
+        check("legacy: data folder next to the ZTL",
+              os.path.isdir(os.path.join(zbc.TOOL_DIR, "Z-ICP", "backups")))
+        c.align(3)
+        e2 = err(truth)
+        check("legacy: ICP refine", e2 < 0.004 and "ICP:" in c.messages[-1], f"{e2:.5f} {c.messages[-1]!r}")
+        c.restore()
+        check("legacy: restore one step", abs(err(truth) - e1) < 1e-4, f"{err(truth):.5f} vs {e1:.5f}")
+        c.restore(); c.restore()
+        check("legacy: restore to the start, then nothing left",
+              err(truth) > 0.5 and "Nothing to restore" in c.messages[-1], c.messages[-1])
+        c.settings["Allow Scale"] = 1
+        c.align(2)
+        check("legacy: points + ICP", err(truth) < 0.004, f"{err(truth):.5f} {c.messages[-1]!r}")
+        zbc.select_subtool(1); c.simple(lb.A_UNDO_POINT)
+        check("legacy: undo point", c.counts == (3, 4), str(c.counts))
+        c.simple(lb.A_SWAP)
+        check("legacy: swap keeps points", c.counts == (4, 3), str(c.counts))
+        c.simple(lb.A_SWAP); c.simple(lb.A_CLEAR)
+        check("legacy: clear points", c.counts == (0, 0))
+        zbc.select_subtool(0)
+        c.add_point(tp[0])
+        c.add_point(tp[0])
+        check("legacy: same action line twice refused", "same action line" in c.messages[-1])
+        c.simple(lb.A_CLEAR)
+        # Auto Align on a symmetric object, then Next Candidate
+        p, f = ellipsoid()
+        zbc.SUBTOOLS[0].verts, zbc.SUBTOOLS[0].faces = p, f.tolist()
+        zbc.SUBTOOLS[1].verts = icp_core.apply(rigid(40, (0.2, 1, 0.4), (0.5, 0.3, -0.2)), p)
+        zbc.SUBTOOLS[1].faces = f.tolist()
+        zbc.SUBTOOLS[1].mask = np.zeros(len(p), bool)
+        zbc.SUBTOOLS[0].mask = np.zeros(len(p), bool)
+        c.align(4)
+        check("legacy: auto align", "Auto Align: pose 1 of" in c.messages[-1], c.messages[-1])
+        c.align(6)
+        check("legacy: next candidate", "pose 2 of" in c.messages[-1], c.messages[-1])
+        state = json.load(open(os.path.join(proj, "work", "legacy", "state.json")))
+        check("legacy: trash emptied after imports", len(state["trash"]) <= 1, str(state["trash"]))
+        zbc.select_subtool(1)
+        c.begin(20); c._info(10); c.txt = zbc.get_active_tool_path()
+        st_, *_ , msg_, _ = c.send()
+        check("legacy: self test", st_ == 0 and "Points 24000" in msg_
+              and os.path.isfile(os.path.join(proj, "work", "legacy", "selftest.txt")), msg_)
+        c.simple(lb.A_PING)
+        check("legacy: ping", "helper" in c.messages[-1] and "running" in c.messages[-1])
+    finally:
+        c.stop()
+        zbc.TOOL_DIR = ""
+    check("legacy: helper stopped", all(p.poll() is not None for p in c.procs))
+    c2 = Client(proj)
+    c2.begin(lb.A_PING)
+    st, *_ = c2.send(no_launch=True)
+    check("legacy: no helper, no launch when asked not to", c2.launches == 0)
+
+
 if __name__ == "__main__":
     tmp = tempfile.mkdtemp(prefix="zicp_")
     try:
@@ -558,6 +680,7 @@ if __name__ == "__main__":
         test_picker()
         test_server_follows_zbrush(tmp)
         test_plugin_end_to_end(tmp)
+        test_legacy(tmp)
         print("\nALL TESTS PASSED")
     finally:
         shutil.rmtree(tmp, ignore_errors=True)

@@ -8,3 +8,4 @@ selftest.txt
 .venv/
 .vscode/
 .idea/
+legacy/build/

@@ -1,5 +1,6 @@
 @echo off
 rem Z-ICP installer: creates the server's Python environment and registers the plugin.
+rem "install.bat legacy" (used by install_legacy.bat) only builds the environment.
 setlocal EnableDelayedExpansion
 cd /d "%~dp0"
 set "PYTHONPATH="
@@ -36,6 +37,7 @@ rem ---- 4. quick self check of the alignment code -----------------------------
 "server\.venv\Scripts\python.exe" -c "import sys;sys.path.insert(0,r'server');import icp_core,numpy,scipy;print('Server environment OK: numpy',numpy.__version__,'scipy',scipy.__version__)"
 if errorlevel 1 goto :fail
 
+if /i "%~1"=="legacy" exit /b 0
 echo.
 call "%~dp0enable_autoload.bat" nopause
 echo.

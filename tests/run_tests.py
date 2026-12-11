@@ -623,7 +623,7 @@ def test_legacy(tmp):
               os.path.isdir(os.path.join(zbc.TOOL_DIR, "Z-ICP", "backups")))
         c.align(3)
         e2 = err(truth)
-        check("legacy: ICP refine", e2 < 0.004 and "ICP:" in c.messages[-1] and "Helper" in c.messages[-1], f"{e2:.5f} {c.messages[-1]!r}")
+        check("legacy: ICP refine", e2 < 0.004 and "ICP:" in c.messages[-1] and "ZBrush export" in c.messages[-1], f"{e2:.5f} {c.messages[-1]!r}")
         c.restore()
         check("legacy: restore one step", abs(err(truth) - e1) < 1e-4, f"{err(truth):.5f} vs {e1:.5f}")
         c.restore(); c.restore()

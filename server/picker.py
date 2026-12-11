@@ -15,12 +15,16 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 
 import numpy as np
 
 MAX_POINTS = 800000  # per scan, for a responsive window
 TITLE = ("Z-ICP: Shift+click the LEFT scan (Source), then the same spot on the RIGHT "
          "(Target). Repeat 3+ times. Shift+right-click undoes. Close when done.")
+
+
+LAST_OPENED = 0.0  # time.time() when the last window was up (for the timing report)
 
 
 class PickError(Exception):
@@ -73,6 +77,8 @@ def pick_pairs(src_pts, src_nrm, tgt_pts, tgt_nrm, view_signs=(1.0, -1.0, -1.0),
         if res is None or res.get("error"):
             err = (res or {}).get("error") or p.stderr.decode("utf-8", "replace")[-800:]
             raise PickError(f"The 3D view could not open: {err.strip() or 'unknown error'}")
+    global LAST_OPENED
+    LAST_OPENED = float(res.get("opened") or 0.0)
     s, t, ns, nt = pair_up(res["picked"], int(len(si)))
     note = ""
     if ns != nt:
@@ -206,10 +212,11 @@ def _window(inp: str, out: str) -> None:
     vis.poll_events()
     vis.update_renderer()
     _foreground(TITLE)
+    opened = time.time()
     vis.run()  # until the window is closed
     picked = [int(i) for i in vis.get_picked_points()]
     vis.destroy_window()
-    json.dump({"picked": picked}, open(out, "w"))
+    json.dump({"picked": picked, "opened": opened}, open(out, "w"))
 
 
 if __name__ == "__main__":

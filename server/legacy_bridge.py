@@ -464,7 +464,7 @@ class Bridge:
         st["pending"] = {"mode": "icp" if mode == "next" else mode, "init": init,
                          "candidate": candidate, "data": data, "goz": use_goz, "trial": trial,
                          "source_id": st["source_id"], "target_id": st["target_id"],
-                         "seq": self.seq}
+                         "seq": self.seq, "time": time.time()}
         self.save()
         # with a trial, the message line carries the path of the extra OBJ export
         self.reply(S_EXPORT, alt, src_file, tgt_file, st["source_id"], st["target_id"], trial=trial)
@@ -484,6 +484,7 @@ class Bridge:
         if not pend or pend["source_id"] != int(r[43]) or pend["target_id"] != int(r[44]):
             raise UserError("The Source or Target changed during the export. Press again.")
         st["pending"] = None
+        export_s = max(0.0, time.time() - float(pend.get("time") or time.time()))
         mode, data = pend["mode"], pend["data"]
         candidate = pend["candidate"]
         use_goz, trial = bool(pend.get("goz")), bool(pend.get("trial"))
@@ -554,8 +555,11 @@ class Bridge:
             st["src_points"], st["tgt_points"] = sp, tp
             self.save()
             more = "\nAt least 3 are needed: press Pick In 3D View again." if len(sp) < 3 else ""
+            tm = result.get("timing") or {}
+            when = (f"\n(ZBrush export {export_s:.1f} s, reading {tm.get('read_source', 0) + tm.get('read_target', 0):.1f} s, "
+                    f"window open after {tm.get('window_open', 0):.1f} s more)" if tm.get("window_open") else "")
             return self.reply(S_DONE, f"{len(sp)} point pair{'s' if len(sp) != 1 else ''} picked."
-                              + note + more)
+                              + note + more + when)
 
         # the untouched export becomes the undo step, named after the SubTool
         stamp = time.strftime("%Y%m%d_%H%M%S") + f"_{int(time.time() * 1000) % 1000:03d}"
@@ -600,7 +604,7 @@ class Bridge:
                                "source_id": st["source_id"]}
         self.save()
         msg = self.summary(mode, candidate, result, bool(r[38]), int(round(r[34])),
-                           time.time() - t0)
+                           time.time() - t0, export_s)
         self.reply(S_IMPORT, msg, out_file, verify, st["source_id"], 0,
                    int(result.get("source_points_count") or si["points"]),
                    result.get("expected_bbox"), trial=trial)
@@ -641,7 +645,8 @@ class Bridge:
                              "now off and the OBJ copy was used instead.",
                    t["output_alt"], "", t["source_id"])
 
-    def summary(self, mode, candidate, result, allow_scale_switch, max_iter, seconds) -> str:
+    def summary(self, mode, candidate, result, allow_scale_switch, max_iter, seconds,
+                export_s=0.0) -> str:
         """Short result text (ZScript can show 255 characters)."""
         st = self.state
         u = float(result.get("unit_scale", 1.0))
@@ -678,7 +683,7 @@ class Bridge:
             lines.append(f"Masked ignored: {mk['source']:,} / {mk['target']:,}")
         tm = result.get("timing") or {}
         read = float(tm.get("read_source", 0)) + float(tm.get("read_target", 0)) + float(tm.get("write", 0))
-        lines.append(f"Helper {seconds:.1f} s (mesh files {read:.1f} s), not counting ZBrush's export/import")
+        lines.append(f"Time: ZBrush export {export_s:.1f} s, helper {seconds:.1f} s (files {read:.1f} s)")
         full = "\n".join(lines + warn)
         if len(full) > MSG_MAX:  # keep the warnings, drop detail lines from the end
             while lines and len("\n".join(lines + warn)) > MSG_MAX:

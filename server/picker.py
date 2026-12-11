@@ -85,13 +85,11 @@ def _foreground(title: str) -> None:
     """Best effort: bring the 3D window in front of ZBrush (Windows only).
 
     Windows does not let a background process take the focus, so a plain SetForegroundWindow
-    leaves the window behind ZBrush. Making it topmost for a moment puts it on top anyway, and
-    borrowing the foreground window's input queue lets it take the focus too. Runs in a thread
-    a few times while the window's event loop is already going."""
+    leaves the window behind ZBrush. A topmost window is in front anyway, and borrowing the
+    foreground window's input queue lets it take the focus too."""
     if os.name != "nt":
         return
     import ctypes
-    import threading
     import time
     from ctypes import wintypes as w
 
@@ -127,25 +125,41 @@ def _foreground(title: str) -> None:
                 u.AttachThreadInput(me, other, False)
         return u.GetForegroundWindow() == h
 
-    def worker():
-        try:
-            h = None
-            for _ in range(100):  # the window can take a moment to appear
-                h = u.FindWindowW(None, title)
-                if h:
-                    break
-                time.sleep(0.05)
-            if not h:
-                return
-            for _ in range(4):
-                time.sleep(0.3)
-                if lift(h):
-                    return
-            u.FlashWindow(h, True)  # at least blink in the taskbar
-        except Exception:
-            pass
+    def own_window():
+        """This process's visible top-level window, in case the title lookup misses."""
+        found = []
+        proto = ctypes.WINFUNCTYPE(w.BOOL, w.HWND, w.LPARAM)
+        u.IsWindowVisible.argtypes = (w.HWND,)
 
-    threading.Thread(target=worker, daemon=True).start()
+        def cb(hwnd, _):
+            pid = w.DWORD()
+            u.GetWindowThreadProcessId(hwnd, ctypes.addressof(pid))
+            if pid.value == os.getpid() and u.IsWindowVisible(hwnd):
+                found.append(hwnd)
+                return False
+            return True
+
+        u.EnumWindows(proto(cb), 0)
+        return found[0] if found else None
+
+    # Called right after the window is created, before its event loop starts: open3d's run()
+    # holds Python's lock, so nothing can be done from a thread once it runs. The window stays
+    # topmost while it is open; ZBrush waits for it anyway.
+    try:
+        h = None
+        for _ in range(40):
+            h = u.FindWindowW(None, title) or own_window()
+            if h:
+                break
+            time.sleep(0.05)
+        if not h:
+            return
+        lift(h)
+        u.SetWindowPos(h, TOPMOST, 0, 0, 0, 0, flags)
+        if u.GetForegroundWindow() != h:
+            u.FlashWindow(h, True)  # in front but without focus: blink in the taskbar too
+    except Exception:
+        pass
 
 
 def _window(inp: str, out: str) -> None:

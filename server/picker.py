@@ -82,37 +82,70 @@ def pick_pairs(src_pts, src_nrm, tgt_pts, tgt_nrm, view_signs=(1.0, -1.0, -1.0),
 
 
 def _foreground(title: str) -> None:
-    """Best effort: bring the new window in front of ZBrush (Windows only).
+    """Best effort: bring the 3D window in front of ZBrush (Windows only).
 
-    Windows does not let a background process take the focus, so SetForegroundWindow alone
-    usually leaves the window behind ZBrush. Making it topmost for a moment puts it on top
-    anyway, and a synthetic Alt press lets SetForegroundWindow give it the focus too."""
+    Windows does not let a background process take the focus, so a plain SetForegroundWindow
+    leaves the window behind ZBrush. Making it topmost for a moment puts it on top anyway, and
+    borrowing the foreground window's input queue lets it take the focus too. Runs in a thread
+    a few times while the window's event loop is already going."""
     if os.name != "nt":
         return
-    try:
-        import ctypes
-        import time
-        u = ctypes.windll.user32
-        h = 0
-        for _ in range(40):  # the window can take a moment to appear
-            h = u.FindWindowW(None, title)
-            if h:
-                break
-            time.sleep(0.05)
-        if not h:
-            return
+    import ctypes
+    import threading
+    import time
+    from ctypes import wintypes as w
+
+    u, k = ctypes.windll.user32, ctypes.windll.kernel32
+    u.FindWindowW.restype = w.HWND
+    u.FindWindowW.argtypes = (w.LPCWSTR, w.LPCWSTR)
+    u.SetWindowPos.argtypes = (w.HWND, w.HWND, ctypes.c_int, ctypes.c_int, ctypes.c_int,
+                               ctypes.c_int, ctypes.c_uint)
+    u.GetForegroundWindow.restype = w.HWND
+    u.GetWindowThreadProcessId.argtypes = (w.HWND, ctypes.c_void_p)
+    u.GetWindowThreadProcessId.restype = w.DWORD
+    for name in ("ShowWindow", "SetForegroundWindow", "BringWindowToTop", "SetFocus"):
+        getattr(u, name).argtypes = (w.HWND,) + ((ctypes.c_int,) if name == "ShowWindow" else ())
+    u.FlashWindow.argtypes = (w.HWND, w.BOOL)
+    TOPMOST, NOTOPMOST = w.HWND(-1), w.HWND(-2)
+    flags = 0x0001 | 0x0002 | 0x0040  # SWP_NOSIZE | SWP_NOMOVE | SWP_SHOWWINDOW
+
+    def lift(h) -> bool:
         u.ShowWindow(h, 9)  # SW_RESTORE
-        flags = 0x0001 | 0x0002 | 0x0040  # SWP_NOSIZE | SWP_NOMOVE | SWP_SHOWWINDOW
-        u.SetWindowPos(h, -1, 0, 0, 0, 0, flags)  # HWND_TOPMOST
-        u.SetWindowPos(h, -2, 0, 0, 0, 0, flags)  # HWND_NOTOPMOST: stays on top, not pinned
-        u.keybd_event(0x12, 0, 0, 0)  # Alt down / up
-        u.keybd_event(0x12, 0, 2, 0)
-        u.SetForegroundWindow(h)
-        u.BringWindowToTop(h)
-        if u.GetForegroundWindow() != h:
+        u.SetWindowPos(h, TOPMOST, 0, 0, 0, 0, flags)
+        u.SetWindowPos(h, NOTOPMOST, 0, 0, 0, 0, flags)
+        fg = u.GetForegroundWindow()
+        me, other = k.GetCurrentThreadId(), u.GetWindowThreadProcessId(fg, None) if fg else 0
+        attached = bool(other and other != me and u.AttachThreadInput(me, other, True))
+        try:
+            u.keybd_event(0x12, 0, 0, 0)  # an Alt tap also unlocks SetForegroundWindow
+            u.keybd_event(0x12, 0, 2, 0)
+            u.SetForegroundWindow(h)
+            u.BringWindowToTop(h)
+            u.SetFocus(h)
+        finally:
+            if attached:
+                u.AttachThreadInput(me, other, False)
+        return u.GetForegroundWindow() == h
+
+    def worker():
+        try:
+            h = None
+            for _ in range(100):  # the window can take a moment to appear
+                h = u.FindWindowW(None, title)
+                if h:
+                    break
+                time.sleep(0.05)
+            if not h:
+                return
+            for _ in range(4):
+                time.sleep(0.3)
+                if lift(h):
+                    return
             u.FlashWindow(h, True)  # at least blink in the taskbar
-    except Exception:
-        pass
+        except Exception:
+            pass
+
+    threading.Thread(target=worker, daemon=True).start()
 
 
 def _window(inp: str, out: str) -> None:

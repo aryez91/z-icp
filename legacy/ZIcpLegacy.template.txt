@@ -302,7 +302,6 @@
 		[FileNameSetNext, #zPath1]
 		[IPress, "Tool:Import"]
 		[FileNameSetNext, ""]
-		// let ZBrush finish the import before measuring the result
 		[IUpdate, 1, 1]
 		[VarSet, zWarn, ""]
 		[VarSet, zCnt, 0]
@@ -310,32 +309,8 @@
 		[If, (zExpPts > 0) && (zCnt != zExpPts),
 			[VarSet, zWarn, "WARNING: the point count changed on import. Use Restore Source if it looks wrong."]
 		]
-		[If, zHasBox && ([StrLength, #zWarn] == 0),
-			[Mesh3DGet, 2, 1, , tx1, ty1, tz1, tx2, ty2, tz2]
-			[VarSet, zB(0), tx1]
-			[VarSet, zB(1), ty1]
-			[VarSet, zB(2), tz1]
-			[VarSet, zB(3), tx2]
-			[VarSet, zB(4), ty2]
-			[VarSet, zB(5), tz2]
-			[VarSet, zSize, 0]
-			[Loop, 3,
-				[VarSet, zTmp, zEb(zJ + 3) - zEb(zJ)]
-				[If, zTmp < 0, [VarSet, zTmp, 0 - zTmp]]
-				[If, zTmp > zSize, [VarSet, zSize, zTmp]]
-			, zJ]
-			[If, zSize <= 0, [VarSet, zSize, 1]]
-			[VarSet, zDiff, 0]
-			[Loop, 6,
-				[VarSet, zTmp, zB(zJ) - zEb(zJ)]
-				[If, zTmp < 0, [VarSet, zTmp, 0 - zTmp]]
-				[If, zTmp > zDiff, [VarSet, zDiff, zTmp]]
-			, zJ]
-			[If, zDiff > (zSize * 0.01),
-				[VarSet, zTmp, INT(zDiff / zSize * 1000) / 10]
-				[VarSet, zWarn, [StrMerge, "WARNING: the imported SubTool's bounding box is ", zTmp, "% away from where it should be. Use Restore Source if it looks wrong. (Self Test helps to find out why.)"]]
-			]
-		]
+		// No bounding box check here: inside a running ZScript, Mesh3DGet still reports the
+		// mesh as it was before the import (it looked that way in ZBrush 2027), so it warned wrongly.
 		[If, [StrLength, #zWarn] > 0,
 			[MessageOK, #zWarn, #zTitle]
 		]

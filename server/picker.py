@@ -15,12 +15,16 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 
 import numpy as np
 
 MAX_POINTS = 800000  # per scan, for a responsive window
 TITLE = ("Z-ICP: Shift+click the LEFT scan (Source), then the same spot on the RIGHT "
          "(Target). Repeat 3+ times. Shift+right-click undoes. Close when done.")
+
+
+LAST_OPENED = 0.0  # time.time() when the last window was up (for the timing report)
 
 
 class PickError(Exception):
@@ -73,6 +77,8 @@ def pick_pairs(src_pts, src_nrm, tgt_pts, tgt_nrm, view_signs=(1.0, -1.0, -1.0),
         if res is None or res.get("error"):
             err = (res or {}).get("error") or p.stderr.decode("utf-8", "replace")[-800:]
             raise PickError(f"The 3D view could not open: {err.strip() or 'unknown error'}")
+    global LAST_OPENED
+    LAST_OPENED = float(res.get("opened") or 0.0)
     s, t, ns, nt = pair_up(res["picked"], int(len(si)))
     note = ""
     if ns != nt:
@@ -82,16 +88,82 @@ def pick_pairs(src_pts, src_nrm, tgt_pts, tgt_nrm, view_signs=(1.0, -1.0, -1.0),
 
 
 def _foreground(title: str) -> None:
-    """Best effort: bring the new window in front of ZBrush (Windows only)."""
+    """Best effort: bring the 3D window in front of ZBrush (Windows only).
+
+    Windows does not let a background process take the focus, so a plain SetForegroundWindow
+    leaves the window behind ZBrush. A topmost window is in front anyway, and borrowing the
+    foreground window's input queue lets it take the focus too."""
     if os.name != "nt":
         return
-    try:
-        import ctypes
-        u = ctypes.windll.user32
-        h = u.FindWindowW(None, title)
-        if h:
-            u.ShowWindow(h, 9)  # SW_RESTORE
+    import ctypes
+    import time
+    from ctypes import wintypes as w
+
+    u, k = ctypes.windll.user32, ctypes.windll.kernel32
+    u.FindWindowW.restype = w.HWND
+    u.FindWindowW.argtypes = (w.LPCWSTR, w.LPCWSTR)
+    u.SetWindowPos.argtypes = (w.HWND, w.HWND, ctypes.c_int, ctypes.c_int, ctypes.c_int,
+                               ctypes.c_int, ctypes.c_uint)
+    u.GetForegroundWindow.restype = w.HWND
+    u.GetWindowThreadProcessId.argtypes = (w.HWND, ctypes.c_void_p)
+    u.GetWindowThreadProcessId.restype = w.DWORD
+    for name in ("ShowWindow", "SetForegroundWindow", "BringWindowToTop", "SetFocus"):
+        getattr(u, name).argtypes = (w.HWND,) + ((ctypes.c_int,) if name == "ShowWindow" else ())
+    u.FlashWindow.argtypes = (w.HWND, w.BOOL)
+    TOPMOST, NOTOPMOST = w.HWND(-1), w.HWND(-2)
+    flags = 0x0001 | 0x0002 | 0x0040  # SWP_NOSIZE | SWP_NOMOVE | SWP_SHOWWINDOW
+
+    def lift(h) -> bool:
+        u.ShowWindow(h, 9)  # SW_RESTORE
+        u.SetWindowPos(h, TOPMOST, 0, 0, 0, 0, flags)
+        u.SetWindowPos(h, NOTOPMOST, 0, 0, 0, 0, flags)
+        fg = u.GetForegroundWindow()
+        me, other = k.GetCurrentThreadId(), u.GetWindowThreadProcessId(fg, None) if fg else 0
+        attached = bool(other and other != me and u.AttachThreadInput(me, other, True))
+        try:
+            u.keybd_event(0x12, 0, 0, 0)  # an Alt tap also unlocks SetForegroundWindow
+            u.keybd_event(0x12, 0, 2, 0)
             u.SetForegroundWindow(h)
+            u.BringWindowToTop(h)
+            u.SetFocus(h)
+        finally:
+            if attached:
+                u.AttachThreadInput(me, other, False)
+        return u.GetForegroundWindow() == h
+
+    def own_window():
+        """This process's visible top-level window, in case the title lookup misses."""
+        found = []
+        proto = ctypes.WINFUNCTYPE(w.BOOL, w.HWND, w.LPARAM)
+        u.IsWindowVisible.argtypes = (w.HWND,)
+
+        def cb(hwnd, _):
+            pid = w.DWORD()
+            u.GetWindowThreadProcessId(hwnd, ctypes.addressof(pid))
+            if pid.value == os.getpid() and u.IsWindowVisible(hwnd):
+                found.append(hwnd)
+                return False
+            return True
+
+        u.EnumWindows(proto(cb), 0)
+        return found[0] if found else None
+
+    # Called right after the window is created, before its event loop starts: open3d's run()
+    # holds Python's lock, so nothing can be done from a thread once it runs. The window stays
+    # topmost while it is open; ZBrush waits for it anyway.
+    try:
+        h = None
+        for _ in range(40):
+            h = u.FindWindowW(None, title) or own_window()
+            if h:
+                break
+            time.sleep(0.05)
+        if not h:
+            return
+        lift(h)
+        u.SetWindowPos(h, TOPMOST, 0, 0, 0, 0, flags)
+        if u.GetForegroundWindow() != h:
+            u.FlashWindow(h, True)  # in front but without focus: blink in the taskbar too
     except Exception:
         pass
 
@@ -140,10 +212,11 @@ def _window(inp: str, out: str) -> None:
     vis.poll_events()
     vis.update_renderer()
     _foreground(TITLE)
+    opened = time.time()
     vis.run()  # until the window is closed
     picked = [int(i) for i in vis.get_picked_points()]
     vis.destroy_window()
-    json.dump({"picked": picked}, open(out, "w"))
+    json.dump({"picked": picked, "opened": opened}, open(out, "w"))
 
 
 if __name__ == "__main__":

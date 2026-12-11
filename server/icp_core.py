@@ -721,16 +721,22 @@ def run_merge(job: dict, progress=None) -> dict:
     }
 
 
-def _run_pick(src, tgt, Vs, Vt, signs, sign_source, prog, t_start) -> dict:
+def _run_pick(src, tgt, Vs, Vt, signs, sign_source, prog, t_start, timing=None) -> dict:
     """Opens the 3D window to pick point pairs; returns them in ZBrush's internal space."""
     import picker  # noqa: E402  (same folder; only needed here)
     prog(0.3, "Pick point pairs in the 3D window, then close it")
+    timing = dict(timing or {})
+    t0 = time.time()
     try:
-        sp, tp, note = picker.pick_pairs(Vs, _normals(src, Vs), Vt, _normals(tgt, Vt),
-                                         view_signs=DEFAULT_SIGNS)
+        ns, nt = _normals(src, Vs), _normals(tgt, Vt)
+        timing["normals"] = round(time.time() - t0, 2)
+        sp, tp, note = picker.pick_pairs(Vs, ns, Vt, nt, view_signs=DEFAULT_SIGNS)
+        if picker.LAST_OPENED:
+            timing["window_open"] = round(picker.LAST_OPENED - t0, 2)
     except picker.PickError as e:
         raise AlignError(str(e))
     return {"mode": "pick", "source_points": sp, "target_points": tp, "note": note,
+            "timing": timing,
             "signs": list(signs), "sign_source": sign_source,
             "seconds": round(time.time() - t_start, 2)}
 
@@ -836,7 +842,7 @@ def run_alignment(job: dict, progress=None) -> dict:
     Vs = Ms.to_internal(src.verts)
     if mode == "pick":
         return _run_pick(src, tgt, Vs, Mt.to_internal(tgt.verts), signs, sign_source, prog,
-                         t_start)
+                         t_start, timing)
     T = np.eye(4)
     result: dict = {"mode": mode}
 

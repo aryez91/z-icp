@@ -666,6 +666,22 @@ def test_legacy(tmp):
         check("legacy: re-check after switching back on", json.load(open(state_file))["goz"]["ok"] is True)
         zbc.GOZ_MODE = "ok"
         c.binary = 0
+        # Reuse Target: only when masks do not matter and the Target is unchanged
+        c.settings["Ignore Masked"] = 0
+        c.align(3)
+        n0 = len(zbc.EXPORTS)
+        c.align(3)
+        check("legacy: Target export reused", zbc.EXPORTS[n0:] == [(202, "obj")]
+              and "Target reused" in c.messages[-1] and err(truth) < 0.004, f"{zbc.EXPORTS[n0:]} {c.messages[-1]!r}")
+        zbc.SUBTOOLS[0].verts = zbc.SUBTOOLS[0].verts * 1.0001
+        n0 = len(zbc.EXPORTS)
+        c.align(3)
+        check("legacy: changed Target exported again", (101, "obj") in zbc.EXPORTS[n0:])
+        zbc.SUBTOOLS[0].verts = zbc.SUBTOOLS[0].verts / 1.0001
+        c.settings["Ignore Masked"] = 1
+        n0 = len(zbc.EXPORTS)
+        c.align(3)
+        check("legacy: no reuse while masks matter", (101, "obj") in zbc.EXPORTS[n0:])
         zbc.select_subtool(1); c.simple(lb.A_UNDO_POINT)
         check("legacy: undo point", c.counts == (3, 4), str(c.counts))
         c.simple(lb.A_SWAP)

@@ -37,7 +37,7 @@ sys.path.insert(0, HERE)
 
 VERSION = "1.3.0"
 MAGIC_REQ, MAGIC_REPLY, PROTOCOL = 7001.0, 7002.0, 1.0
-REQ_SLOTS, REPLY_SLOTS = 48, 16
+REQ_SLOTS, REPLY_SLOTS = 48, 20
 INT_REQ = {4, 43, 44}          # request slots holding int32 SubTool ids
 INT_REPLY = {3, 4}             # reply slots holding int32 SubTool ids
 MSG_MAX = 250                  # ZScript strings hold 255 characters
@@ -242,7 +242,7 @@ class Bridge:
 
     def reply(self, status: int, message: str = "", path1: str = "", path2: str = "",
               id1: int = 0, id2: int = 0, expected_points: int = 0, expected_bbox=None,
-              trial: bool = False) -> None:
+              trial: bool = False, reuse: bool = False) -> None:
         full = message.strip()
         msg = fit_message(full)
         if msg != full:
@@ -254,7 +254,7 @@ class Bridge:
         box = list(expected_bbox) if expected_bbox else [0.0] * 6
         slots = [MAGIC_REPLY, self.seq, status, id1, id2, expected_points, *box,
                  len(self.state["src_points"]), len(self.state["tgt_points"]),
-                 1.0 if expected_bbox else 0.0, 1.0 if trial else 0.0]
+                 1.0 if expected_bbox else 0.0, 1.0 if trial else 0.0, 1.0 if reuse else 0.0]
         _atomic_write(self.p("reply.bin"), encode_slots(slots, REPLY_SLOTS, INT_REPLY))
 
     # -- one request ---------------------------------------------------------------------
@@ -352,7 +352,8 @@ class Bridge:
             self.save()
             return self.reply(S_DONE, "")
         if action == A_PREPARE:
-            return self.prepare(MODES.get(int(round(r[5])), ""), text, bool(r[45]))
+            return self.prepare(MODES.get(int(round(r[5])), ""), text, bool(r[45]),
+                                reuse_switch=bool(r[46]), ignore_masked=bool(r[40]))
         if action == A_RUN:
             return self.run(r, text)
         if action == A_RESTORE:
@@ -420,7 +421,8 @@ class Bridge:
             return False
 
     # -- alignment ------------------------------------------------------------------------
-    def prepare(self, mode: str, tool_path: str, binary: bool = False) -> None:
+    def prepare(self, mode: str, tool_path: str, binary: bool = False,
+                reuse_switch: bool = False, ignore_masked: bool = False) -> None:
         """Checks what can be checked before ZBrush spends time exporting, then says where
         to export to."""
         st = self.state
@@ -459,15 +461,24 @@ class Bridge:
         ext = ".GoZ" if use_goz else ".obj"
         src_file, tgt_file = os.path.join(data, "source" + ext), os.path.join(data, "target" + ext)
         alt = os.path.join(data, "source_check.obj") if trial else ""
+        # Reuse Target: ZScript may skip the Target's export if it is unchanged since that file
+        # was written (it compares point count, bounding box and export settings). Not when
+        # masks matter: a mask change cannot be seen from ZScript.
+        real_mode = "icp" if mode == "next" else mode
+        masks_matter = ignore_masked and real_mode not in ("points", "pick")
+        reuse = bool(reuse_switch and not masks_matter and os.path.isfile(tgt_file)
+                     and st.get("target_file_ok") == tgt_file)
         # ZScript cannot delete files: clear the old exports so a failed export is noticed
-        _remove(src_file, tgt_file, alt)
+        _remove(src_file, alt, *([] if reuse else [tgt_file]))
+        st["target_file_ok"] = None
         st["pending"] = {"mode": "icp" if mode == "next" else mode, "init": init,
                          "candidate": candidate, "data": data, "goz": use_goz, "trial": trial,
                          "source_id": st["source_id"], "target_id": st["target_id"],
                          "seq": self.seq, "time": time.time()}
         self.save()
         # with a trial, the message line carries the path of the extra OBJ export
-        self.reply(S_EXPORT, alt, src_file, tgt_file, st["source_id"], st["target_id"], trial=trial)
+        self.reply(S_EXPORT, alt, src_file, tgt_file, st["source_id"], st["target_id"], trial=trial,
+                   reuse=reuse)
 
     def _goz_failed(self, why: str) -> None:
         """Binary export does not work in this ZBrush: OBJ from now on, and ZScript retries."""
@@ -498,6 +509,8 @@ class Bridge:
                     return self._goz_failed(f"ZBrush wrote no GoZ file for the {what}")
                 raise UserError(f"ZBrush did not write the {what} export:\n{f}\n"
                                 "Is it a PolyMesh3D in Edit mode?")
+        st["target_file_ok"] = tgt_file  # complete and matching what ZScript remembers
+        target_reused = bool(r[47])
         src_name = subtool_name(tool_path)
         os.makedirs(os.path.join(data, "import"), exist_ok=True)
         out_file = os.path.join(data, "import", src_name + ext)
@@ -604,7 +617,7 @@ class Bridge:
                                "source_id": st["source_id"]}
         self.save()
         msg = self.summary(mode, candidate, result, bool(r[38]), int(round(r[34])),
-                           time.time() - t0, export_s)
+                           time.time() - t0, export_s, target_reused)
         self.reply(S_IMPORT, msg, out_file, verify, st["source_id"], 0,
                    int(result.get("source_points_count") or si["points"]),
                    result.get("expected_bbox"), trial=trial)
@@ -646,7 +659,7 @@ class Bridge:
                    t["output_alt"], "", t["source_id"])
 
     def summary(self, mode, candidate, result, allow_scale_switch, max_iter, seconds,
-                export_s=0.0) -> str:
+                export_s=0.0, target_reused=False) -> str:
         """Short result text (ZScript can show 255 characters)."""
         st = self.state
         u = float(result.get("unit_scale", 1.0))
@@ -683,7 +696,8 @@ class Bridge:
             lines.append(f"Masked ignored: {mk['source']:,} / {mk['target']:,}")
         tm = result.get("timing") or {}
         read = float(tm.get("read_source", 0)) + float(tm.get("read_target", 0)) + float(tm.get("write", 0))
-        lines.append(f"Time: ZBrush export {export_s:.1f} s, helper {seconds:.1f} s (files {read:.1f} s)")
+        lines.append(f"Time: ZBrush export {export_s:.1f} s{' (Target reused)' if target_reused else ''}, "
+                     f"helper {seconds:.1f} s (files {read:.1f} s)")
         full = "\n".join(lines + warn)
         if len(full) > MSG_MAX:  # keep the warnings, drop detail lines from the end
             while lines and len("\n".join(lines + warn)) > MSG_MAX:

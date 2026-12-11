@@ -108,8 +108,8 @@ If you move the Z-ICP folder, run `install_legacy.bat` again and repeat steps 2 
 
 What it has: Set Source / Target, Swap, Auto Align and Next Candidate, Pick In 3D View, Pick
 Mode with Add Point / Undo Point / Clear Points, Align Points, Points + ICP, ICP Refine,
-Restore Source (5 steps), Allow Scale, Pt To Plane, Ignore Masked, Binary Export and the ICP
-sliders, and Self Test.
+Restore Source (5 steps), Allow Scale, Pt To Plane, Ignore Masked, Binary Export, Reuse
+Target, the ICP sliders, and Self Test.
 Use it like the [Quick start](#quick-start) above.
 
 Differences from the ZBrush 2026 version:

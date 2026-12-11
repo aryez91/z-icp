@@ -32,6 +32,8 @@ class Client:
         self.launches = 0
         self.settings = dict(SETTINGS)
         self.binary = 1           # the Binary Export switch
+        self.reuse = 1            # the Reuse Target switch
+        self.last_target = None   # zLT / zLTPath: the Target as it was when last exported
         self.messages, self.notes = [], []
         self.counts = (0, 0)
         self.procs = []
@@ -148,12 +150,15 @@ class Client:
         self.begin(lb.A_PREPARE)
         self.put(5, mode)
         self.put(BINARY_SLOT, self.binary)
+        self.put(46, self.reuse)
+        self.put(40, self.settings["Ignore Masked"])
         self.txt = zbc.get_active_tool_path()
         status, p1, p2, msg, s = self.send()
         ok = False
         trial, alt = False, ""
         if status == lb.S_EXPORT:
             trial, alt = bool(s[15]), msg
+            reuse = bool(s[16])
             ids = [st.id for st in zbc.SUBTOOLS]
             si = ids.index(s[3]) if s[3] in ids else -1
             ti = ids.index(s[4]) if s[4] in ids else -1
@@ -167,7 +172,13 @@ class Client:
             self.put(5, mode)
             self.put(BINARY_SLOT, self.binary)
             zbc.select_subtool(ti); self._info(22)
-            self._export(p2)
+            st = zbc.SUBTOOLS[ti]
+            cur = (tuple(self.slots[22:29]), st.scale, tuple(st.offset), id2, p2)
+            if reuse and cur == self.last_target:
+                self.put(47, 1)
+            else:
+                self._export(p2)
+                self.last_target = cur
             zbc.select_subtool(si); self._info(10)
             self._export(p1)
             if trial:

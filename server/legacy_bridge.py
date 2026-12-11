@@ -46,11 +46,11 @@ MAX_UNDO = 5
 
 # actions (request slot 3)
 A_PING, A_SET_SOURCE, A_SET_TARGET, A_SWAP, A_ADD_POINT, A_UNDO_POINT, A_CLEAR = range(1, 8)
-A_PREPARE, A_RUN, A_RESTORE, A_SELFTEST, A_STOP = 10, 11, 12, 20, 99
+A_PREPARE, A_RUN, A_RESTORE, A_VERIFY, A_SELFTEST, A_STOP = 10, 11, 12, 13, 20, 99
 # modes (request slot 5)
 MODES = {1: "points", 2: "points_icp", 3: "icp", 4: "auto", 5: "pick", 6: "next"}
 # reply status (reply slot 2)
-S_DONE, S_ERROR, S_EXPORT, S_IMPORT = 0, 1, 2, 3
+S_DONE, S_ERROR, S_EXPORT, S_IMPORT, S_RETRY = 0, 1, 2, 3, 4
 
 TEXT_ENC = "mbcs" if os.name == "nt" else "utf-8"  # ZScript writes the ANSI code page
 _BAD_CHARS = '<>:"/\\|?*'
@@ -241,7 +241,8 @@ class Bridge:
             pass
 
     def reply(self, status: int, message: str = "", path1: str = "", path2: str = "",
-              id1: int = 0, id2: int = 0, expected_points: int = 0, expected_bbox=None) -> None:
+              id1: int = 0, id2: int = 0, expected_points: int = 0, expected_bbox=None,
+              trial: bool = False) -> None:
         full = message.strip()
         msg = fit_message(full)
         if msg != full:
@@ -253,7 +254,7 @@ class Bridge:
         box = list(expected_bbox) if expected_bbox else [0.0] * 6
         slots = [MAGIC_REPLY, self.seq, status, id1, id2, expected_points, *box,
                  len(self.state["src_points"]), len(self.state["tgt_points"]),
-                 1.0 if expected_bbox else 0.0, PROTOCOL]
+                 1.0 if expected_bbox else 0.0, 1.0 if trial else 0.0]
         _atomic_write(self.p("reply.bin"), encode_slots(slots, REPLY_SLOTS, INT_REPLY))
 
     # -- one request ---------------------------------------------------------------------
@@ -351,11 +352,13 @@ class Bridge:
             self.save()
             return self.reply(S_DONE, "")
         if action == A_PREPARE:
-            return self.prepare(MODES.get(int(round(r[5])), ""), text)
+            return self.prepare(MODES.get(int(round(r[5])), ""), text, bool(r[45]))
         if action == A_RUN:
             return self.run(r, text)
         if action == A_RESTORE:
             return self.restore()
+        if action == A_VERIFY:
+            return self.verify()
         if action == A_SELFTEST:
             return self.selftest(r, text)
         raise UserError(f"Unknown request {action}. Are plugin and helper the same version?")
@@ -417,7 +420,7 @@ class Bridge:
             return False
 
     # -- alignment ------------------------------------------------------------------------
-    def prepare(self, mode: str, tool_path: str) -> None:
+    def prepare(self, mode: str, tool_path: str, binary: bool = False) -> None:
         """Checks what can be checked before ZBrush spends time exporting, then says where
         to export to."""
         st = self.state
@@ -445,15 +448,33 @@ class Bridge:
             candidate = (auto["index"] + 1) % n
             init = matmul4(auto["candidates"][candidate], inv_sim4(auto["total"]))
         data = self.data_dir(tool_path)
+        # Binary export (GoZ) as in the Python plugin: checked against OBJ on first use, and off
+        # for good if ZBrush handles it differently. Turning the switch off and on re-checks.
+        goz = st.setdefault("goz", {"ok": None, "sign_rel": [1, 1, 1]})
+        if binary and goz.get("ok") is False and st.get("binary_was_off"):
+            goz.update(ok=None, sign_rel=[1, 1, 1])
+        st["binary_was_off"] = not binary
+        use_goz = binary and goz.get("ok") is not False
+        trial = use_goz and goz.get("ok") is None
+        ext = ".GoZ" if use_goz else ".obj"
+        src_file, tgt_file = os.path.join(data, "source" + ext), os.path.join(data, "target" + ext)
+        alt = os.path.join(data, "source_check.obj") if trial else ""
         # ZScript cannot delete files: clear the old exports so a failed export is noticed
-        _remove(os.path.join(data, "source.obj"), os.path.join(data, "target.obj"))
+        _remove(src_file, tgt_file, alt)
         st["pending"] = {"mode": "icp" if mode == "next" else mode, "init": init,
-                         "candidate": candidate, "data": data,
+                         "candidate": candidate, "data": data, "goz": use_goz, "trial": trial,
                          "source_id": st["source_id"], "target_id": st["target_id"],
                          "seq": self.seq}
         self.save()
-        self.reply(S_EXPORT, "", os.path.join(data, "source.obj"), os.path.join(data, "target.obj"),
-                   st["source_id"], st["target_id"])
+        # with a trial, the message line carries the path of the extra OBJ export
+        self.reply(S_EXPORT, alt, src_file, tgt_file, st["source_id"], st["target_id"], trial=trial)
+
+    def _goz_failed(self, why: str) -> None:
+        """Binary export does not work in this ZBrush: OBJ from now on, and ZScript retries."""
+        self.log("binary export disabled:", why)
+        self.state["goz"] = {"ok": False, "sign_rel": [1, 1, 1], "reason": why}
+        self.save()
+        self.reply(S_RETRY, "Binary export does not work in this ZBrush; using OBJ.")
 
     def run(self, r: list, tool_path: str) -> None:
         import icp_core  # numpy/scipy: only loaded when there is maths to do
@@ -465,15 +486,24 @@ class Bridge:
         st["pending"] = None
         mode, data = pend["mode"], pend["data"]
         candidate = pend["candidate"]
-        src_file = os.path.join(data, "source.obj")
-        tgt_file = os.path.join(data, "target.obj")
-        for f, what in ((src_file, "Source"), (tgt_file, "Target")):
-            if not os.path.isfile(f) or os.path.getsize(f) == 0:
+        use_goz, trial = bool(pend.get("goz")), bool(pend.get("trial"))
+        ext = ".GoZ" if use_goz else ".obj"
+        src_file = os.path.join(data, "source" + ext)
+        tgt_file = os.path.join(data, "target" + ext)
+        src_alt = os.path.join(data, "source_check.obj") if trial else None
+        for f, what in ((src_file, "Source"), (tgt_file, "Target"), (src_alt, "Source (OBJ check)")):
+            if f and (not os.path.isfile(f) or os.path.getsize(f) == 0):
+                if use_goz and f != src_alt:
+                    return self._goz_failed(f"ZBrush wrote no GoZ file for the {what}")
                 raise UserError(f"ZBrush did not write the {what} export:\n{f}\n"
                                 "Is it a PolyMesh3D in Edit mode?")
         src_name = subtool_name(tool_path)
         os.makedirs(os.path.join(data, "import"), exist_ok=True)
-        out_file = os.path.join(data, "import", src_name + ".obj")
+        out_file = os.path.join(data, "import", src_name + ext)
+        out_alt = None
+        if trial:
+            os.makedirs(os.path.join(data, "import_obj"), exist_ok=True)
+            out_alt = os.path.join(data, "import_obj", src_name + ".obj")
 
         def info(base):
             exp = [float(r[base + 7 + i]) for i in range(4)] if r[base + 11] else None
@@ -497,6 +527,8 @@ class Bridge:
             "shared_mapping": shared, "signs": st.get("signs"),
             "allow_scale": allow_scale, "ignore_masked": ignore_masked,
             "init_transform": pend["init"],
+            "source_alt": src_alt, "output_alt": out_alt,
+            "sign_rel": (st.get("goz") or {}).get("sign_rel") or [1, 1, 1],
             "icp": {"iterations": int(round(r[34])), "overlap": float(r[35]) / 100.0,
                     "max_dist_pct": float(r[36]), "samples": int(round(r[37] * 1000)),
                     "point_to_plane": bool(r[39])},
@@ -506,13 +538,15 @@ class Bridge:
         try:
             result = icp_core.run_alignment(job, lambda f, t: self.progress(f, f"Z-ICP: {t}"))
         except icp_core.AlignError as e:
+            if use_goz and getattr(e, "code", "") == "goz_unsupported":
+                return self._goz_failed(str(e))
             raise UserError(str(e))
         self.log("result:", {k: v for k, v in result.items() if k not in ("sign_scores",)})
         with open(os.path.join(self.dir, "last_result.json"), "w") as f:
             json.dump(result, f, indent=1)
 
         if mode == "pick":
-            _remove(src_file)
+            _remove(src_file, src_alt)
             sp, tp = result.get("source_points") or [], result.get("target_points") or []
             note = f"\n{result['note']}" if result.get("note") else ""
             if not sp:
@@ -527,8 +561,11 @@ class Bridge:
         stamp = time.strftime("%Y%m%d_%H%M%S") + f"_{int(time.time() * 1000) % 1000:03d}"
         bdir = os.path.join(data, "backups", stamp)
         os.makedirs(bdir, exist_ok=True)
-        backup = os.path.join(bdir, src_name + ".obj")
-        os.replace(src_file, backup)
+        keep = src_alt if trial else src_file  # OBJ while binary export is unproven
+        backup = os.path.join(bdir, src_name + os.path.splitext(keep)[1])
+        os.replace(keep, backup)
+        if trial:
+            _remove(src_file)
         st["undo"].append({"file": backup, "subtool_id": st["source_id"],
                            "src_points": [list(p) for p in st["src_points"]],
                            "auto": json.loads(json.dumps(st.get("auto")))})
@@ -555,11 +592,54 @@ class Bridge:
                             "shared_mapping": shared, "mode": mode}
         st.setdefault("trash", []).append(out_file)  # imported by ZBrush right after this
         self.save()
+        verify = ""
+        if trial:  # ZScript imports the GoZ, exports it again as OBJ, and A_VERIFY compares
+            verify = os.path.join(data, "verify.obj")
+            _remove(verify)
+            st["goz_trial"] = {"output_alt": out_alt, "verify": verify, "sign_rel": result.get("sign_rel"),
+                               "source_id": st["source_id"]}
+        self.save()
         msg = self.summary(mode, candidate, result, bool(r[38]), int(round(r[34])),
                            time.time() - t0)
-        self.reply(S_IMPORT, msg, out_file, "", st["source_id"], 0,
+        self.reply(S_IMPORT, msg, out_file, verify, st["source_id"], 0,
                    int(result.get("source_points_count") or si["points"]),
-                   result.get("expected_bbox"))
+                   result.get("expected_bbox"), trial=trial)
+
+    def verify(self) -> None:
+        """After the first binary round trip: does the GoZ that ZBrush imported match the
+        same result written as OBJ? If not, binary export goes off and the OBJ is imported."""
+        import icp_core
+        import numpy as np
+
+        st = self.state
+        t = st.pop("goz_trial", None)
+        if not t:
+            raise UserError("Nothing to check.")
+        why = ""
+        try:
+            got, want = icp_core.ObjFile(t["verify"]).verts, icp_core.ObjFile(t["output_alt"]).verts
+            if len(got) != len(want):
+                why = "the point count changed"
+            else:
+                size = float(np.linalg.norm(want.max(axis=0) - want.min(axis=0))) or 1.0
+                off = float(np.abs(got - want).max()) / size
+                if off > 1e-4:
+                    why = f"the result moved by {off * 100:.3f}% of its size"
+        except icp_core.AlignError as e:
+            why = str(e)
+        st.setdefault("trash", []).append(t["verify"])
+        if not why:
+            st["trash"].append(t["output_alt"])
+            st["goz"] = {"ok": True, "sign_rel": t.get("sign_rel") or [1, 1, 1]}
+            self.save()
+            return self.reply(S_DONE, "Binary export checked against OBJ: OK. Later runs will be faster.")
+        self.log("binary export disabled:", why)
+        st["goz"] = {"ok": False, "sign_rel": [1, 1, 1], "reason": why}
+        st["trash"].append(t["output_alt"])  # imported now, removed on the next request
+        self.save()
+        self.reply(S_IMPORT, "Binary export did not round-trip correctly in this ZBrush, so it is "
+                             "now off and the OBJ copy was used instead.",
+                   t["output_alt"], "", t["source_id"])
 
     def summary(self, mode, candidate, result, allow_scale_switch, max_iter, seconds) -> str:
         """Short result text (ZScript can show 255 characters)."""

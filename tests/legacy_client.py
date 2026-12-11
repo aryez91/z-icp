@@ -19,6 +19,7 @@ import legacy_bridge as lb  # noqa: E402
 ROOT = "ZPlugin:Z-ICP Legacy"
 SETTINGS = {"ICP Iterations": 60, "Overlap %": 80, "Max Dist %": 3, "Samples K": 50,
             "Allow Scale": 1, "Pt To Plane": 1, "Ignore Masked": 1}
+BINARY_SLOT = 45
 
 
 class Client:
@@ -30,6 +31,7 @@ class Client:
         self.launch = launch      # False: like a ZBrush where ShellExecute does nothing
         self.launches = 0
         self.settings = dict(SETTINGS)
+        self.binary = 1           # the Binary Export switch
         self.messages, self.notes = [], []
         self.counts = (0, 0)
         self.procs = []
@@ -131,13 +133,27 @@ class Client:
         del e
 
     def align(self, mode):
+        """zAlign: one retry when binary export turns out not to work."""
+        for _ in range(2):
+            status = self.align_once(mode)
+            if status != lb.S_RETRY:
+                return status
+        return status
+
+    def _export(self, path):
+        zbc.set_next_filename(path); zbc.press("Tool:Export"); zbc.set_next_filename("")
+
+    def align_once(self, mode):
         back = zbc.ACTIVE
         self.begin(lb.A_PREPARE)
         self.put(5, mode)
+        self.put(BINARY_SLOT, self.binary)
         self.txt = zbc.get_active_tool_path()
         status, p1, p2, msg, s = self.send()
         ok = False
+        trial, alt = False, ""
         if status == lb.S_EXPORT:
+            trial, alt = bool(s[15]), msg
             ids = [st.id for st in zbc.SUBTOOLS]
             si = ids.index(s[3]) if s[3] in ids else -1
             ti = ids.index(s[4]) if s[4] in ids else -1
@@ -149,19 +165,34 @@ class Client:
             id1, id2 = s[3], s[4]
             self.begin(lb.A_RUN)
             self.put(5, mode)
+            self.put(BINARY_SLOT, self.binary)
             zbc.select_subtool(ti); self._info(22)
-            zbc.set_next_filename(p2); zbc.press("Tool:Export"); zbc.set_next_filename("")
+            self._export(p2)
             zbc.select_subtool(si); self._info(10)
-            zbc.set_next_filename(p1); zbc.press("Tool:Export"); zbc.set_next_filename("")
+            self._export(p1)
+            if trial:
+                self._export(alt)
             self.txt = zbc.get_active_tool_path()
             for k, name in enumerate(SETTINGS):
                 self.put(34 + k, self.settings[name])
             self.slots[43], self.slots[44] = id1, id2
             status, p1, p2, msg, s = self.send()
             if status == lb.S_IMPORT:
+                trial, verify = bool(s[15]), p2
                 self._import(p1, s)
+                if trial:
+                    msg_a = msg
+                    self._export(verify)  # the imported Source is still selected
+                    self.begin(lb.A_VERIFY)
+                    st2, q1, _, m2, s2 = self.send()
+                    if st2 == lb.S_IMPORT:
+                        self._import(q1, s2)
+                    if m2:
+                        self.messages.append(m2)
+                    msg, status = msg_a, lb.S_IMPORT
         zbc.select_subtool(back)
-        self.show(status, msg)
+        if status != lb.S_RETRY:
+            self.show(status, msg)
         return status
 
     def _import(self, path, s):

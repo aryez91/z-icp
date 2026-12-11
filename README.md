@@ -108,14 +108,16 @@ If you move the Z-ICP folder, run `install_legacy.bat` again and repeat steps 2 
 
 What it has: Set Source / Target, Swap, Auto Align and Next Candidate, Pick In 3D View, Pick
 Mode with Add Point / Undo Point / Clear Points, Align Points, Points + ICP, ICP Refine,
-Restore Source (5 steps), Allow Scale, Pt To Plane, Ignore Masked and the ICP sliders.
+Restore Source (5 steps), Allow Scale, Pt To Plane, Ignore Masked, Binary Export and the ICP
+sliders, and Self Test.
 Use it like the [Quick start](#quick-start) above.
 
 Differences from the ZBrush 2026 version:
 
-- **No Merge** yet, and no Binary Export: meshes are exchanged as OBJ, which is slower on very
-  big scans. With OBJ a SubTool's mask only comes along when the SubTool has polypaint, so for
-  **Ignore Masked** give masked SubTools polypaint (any fill colour).
+- **No Merge** yet.
+- **Binary Export** (on by default) works as in the 2026 version: the first run also exports
+  OBJ and compares, and if ZBrush handles GoZ differently it switches itself off and uses OBJ
+  (slower on big scans; there a mask only comes along on SubTools that have polypaint).
 - Result messages are short (ZScript strings hold 255 characters). Longer reports go to
   `work\legacy\report.txt`; the log is `work\legacy\helper.log`.
 - The helper (`server\legacy_bridge.py`) runs in the background and stops by itself a few

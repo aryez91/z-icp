@@ -46,6 +46,12 @@
 [VarDef, zOff, 0]
 [VarDef, zI, 0]
 [VarDef, zJ, 0]
+[VarDef, zK, 0]
+[VarDef, zTrial, 0]
+[VarDef, zTrialR, 0]
+[VarDef, zAlt, ""]
+[VarDef, zVerify, ""]
+[VarDef, zMsgA, ""]
 [VarDef, zCnt, 0]
 [VarDef, zB(6), 0]
 [VarDef, zSize, 0]
@@ -130,6 +136,7 @@
 				[MemRead, ZIcpRep, zSrcN, 0, 48]
 				[MemRead, ZIcpRep, zTgtN, 0, 52]
 				[MemRead, ZIcpRep, zHasBox, 0, 56]
+				[MemRead, ZIcpRep, zTrialR, 0, 60]
 			]
 		]
 		[MemDelete, ZIcpRep]
@@ -364,18 +371,22 @@
 	[RoutineCall, zShow]
 ]
 
-// mode: 1 points, 2 points+ICP, 3 ICP, 4 auto, 5 pick in 3D view, 6 next candidate
-[RoutineDef, zAlign,
+// one try of an alignment; zStatus 4 afterwards means "binary export failed, try again"
+[RoutineDef, zAlignOnce,
 	[RoutineCall, zInit]
 	[VarSet, zBack, [SubToolGetActiveIndex]]
 	// 1. ask the helper which SubTools and where to export (it checks the point pairs first)
 	[RoutineCall, zBegin, 10]
 	[RoutineCall, zPut, 5, mode]
+	[RoutineCall, zPut, 45, [IGet, "ZPlugin:Z-ICP Legacy:Binary Export"]]
 	[VarSet, zTxt, [GetActiveToolPath]]
 	[VarSet, zNoLaunch, 0]
 	[RoutineCall, zSend]
 	[VarSet, zOk, 0]
+	[VarSet, zTrial, 0]
 	[If, zStatus == 2,
+		[VarSet, zTrial, zTrialR]
+		[VarSet, zAlt, zMsg]
 		[VarSet, zSIdx, [SubToolLocate, zId1]]
 		[VarSet, zTIdx, [SubToolLocate, zId2]]
 		[If, (zSIdx < 0) || (zTIdx < 0),
@@ -391,9 +402,10 @@
 		]
 	]
 	[If, zOk,
-		// 2. export both, then hand the job over
+		// 2. export both (the first binary run also exports the Source as OBJ to compare)
 		[RoutineCall, zBegin, 11]
 		[RoutineCall, zPut, 5, mode]
+		[RoutineCall, zPut, 45, [IGet, "ZPlugin:Z-ICP Legacy:Binary Export"]]
 		[NoteBar, "Z-ICP: exporting Target...", 0.02]
 		[SubToolSelect, zTIdx]
 		[RoutineCall, zInfo, 22]
@@ -402,6 +414,9 @@
 		[SubToolSelect, zSIdx]
 		[RoutineCall, zInfo, 10]
 		[RoutineCall, zExport, #zPath1]
+		[If, zTrial,
+			[RoutineCall, zExport, #zAlt]
+		]
 		[VarSet, zTxt, [GetActiveToolPath]]
 		[RoutineCall, zPut, 34, [IGet, "ZPlugin:Z-ICP Legacy:ICP Iterations"]]
 		[RoutineCall, zPut, 35, [IGet, "ZPlugin:Z-ICP Legacy:Overlap %"]]
@@ -415,14 +430,46 @@
 		[RoutineCall, zSend]
 		// 3. bring the moved Source back
 		[If, zStatus == 3,
+			[VarSet, zTrial, zTrialR]
+			[VarSet, zVerify, zPath2]
 			[RoutineCall, zImport]
+			// first binary run: export the imported Source again as OBJ, the helper compares
+			// it with the OBJ copy of the result and imports that copy if they differ
+			[If, zTrial && (zStatus == 3),
+				[VarSet, zMsgA, zMsg]
+				[RoutineCall, zExport, #zVerify]
+				[RoutineCall, zBegin, 13]
+				[RoutineCall, zSend]
+				[If, zStatus == 3,
+					[VarSet, zHasBox, 0]
+					[VarSet, zExpPts, 0]
+					[RoutineCall, zImport]
+				]
+				[If, [StrLength, #zMsg] > 0,
+					[MessageOK, #zMsg, #zTitle]
+				]
+				[VarSet, zMsg, zMsgA]
+				[VarSet, zStatus, 3]
+			]
 		]
 	]
 	[SubToolSelect, zBack]
-	[RoutineCall, zShow]
-	[If, zStatus != 1,
-		[NoteBar, [StrMerge, "Z-ICP: done.   Source points ", zSrcN, " / Target points ", zTgtN]]
+	[If, zStatus == 4,
+		[NoteBar, "Z-ICP: binary export does not work here, trying again with OBJ..."]
+	, // else
+		[RoutineCall, zShow]
+		[If, zStatus != 1,
+			[NoteBar, [StrMerge, "Z-ICP: done.   Source points ", zSrcN, " / Target points ", zTgtN]]
+		]
 	]
+	, mode]
+
+// mode: 1 points, 2 points+ICP, 3 ICP, 4 auto, 5 pick in 3D view, 6 next candidate
+[RoutineDef, zAlign,
+	[Loop, 2,
+		[RoutineCall, zAlignOnce, mode]
+		[If, zStatus != 4, [LoopExit]]
+	, zK]
 	, mode]
 
 [RoutineDef, zRestore,
@@ -523,7 +570,8 @@
 [IButton, "ZPlugin:Z-ICP Legacy:Settings", "These apply to Auto Align, Points + ICP and ICP Refine.", [VarSet, zTmp, 0], 1, 1]
 [ISwitch, "ZPlugin:Z-ICP Legacy:Allow Scale", 1, "Point pairs and ICP may also change the Source's size. Auto Align never does.", [VarSet, zTmp, 0], [VarSet, zTmp, 0], 0, .5]
 [ISwitch, "ZPlugin:Z-ICP Legacy:Pt To Plane", 1, "Point-to-plane ICP (default). Off for very noisy scans.", [VarSet, zTmp, 0], [VarSet, zTmp, 0], 0, .5]
-[ISwitch, "ZPlugin:Z-ICP Legacy:Ignore Masked", 1, "ICP skips masked areas on both SubTools. With OBJ export a mask only comes along on a SubTool that has polypaint.", [VarSet, zTmp, 0], [VarSet, zTmp, 0], 0, 1]
+[ISwitch, "ZPlugin:Z-ICP Legacy:Ignore Masked", 1, "ICP skips masked areas on both SubTools. With OBJ export a mask only comes along on a SubTool that has polypaint.", [VarSet, zTmp, 0], [VarSet, zTmp, 0], 0, .5]
+[ISwitch, "ZPlugin:Z-ICP Legacy:Binary Export", 1, "Exchange meshes as binary GoZ instead of OBJ text: much faster on big scans. Checked against OBJ on first use and switched off by itself if it does not work. Toggle off and on to re-check.", [VarSet, zTmp, 0], [VarSet, zTmp, 0], 0, .5]
 [ISlider, "ZPlugin:Z-ICP Legacy:ICP Iterations", 60, 1, 5, 300, "Maximum ICP iterations (stops earlier when converged).", [VarSet, zTmp, 0], 0, 1]
 [ISlider, "ZPlugin:Z-ICP Legacy:Overlap %", 80, 1, 10, 100, "How much of the Source is expected to overlap the Target.", [VarSet, zTmp, 0], 0, 1]
 [ISlider, "ZPlugin:Z-ICP Legacy:Max Dist %", 3, .1, 0, 30, "Ignore matches farther apart than this % of the Target's size. 0 = no limit.", [VarSet, zTmp, 0], 0, 1]

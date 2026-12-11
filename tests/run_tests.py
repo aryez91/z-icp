@@ -589,6 +589,7 @@ def test_legacy(tmp):
                     ignore=shutil.ignore_patterns(".venv", "__pycache__"))
     os.environ["ZICP_FAKE_PICKS"] = os.path.join(tmp, "legacy_picks.json")  # the helper inherits it
     c = Client(proj)
+    c.binary = 0  # OBJ first; binary export is tested further down
     truth, sp, tp = make_scene(False)
     zbc.TOOL_DIR = os.path.join(tmp, "scans")
     os.makedirs(zbc.TOOL_DIR)
@@ -631,6 +632,40 @@ def test_legacy(tmp):
         c.settings["Allow Scale"] = 1
         c.align(2)
         check("legacy: points + ICP", err(truth) < 0.004, f"{err(truth):.5f} {c.messages[-1]!r}")
+        # binary export: first run checked against OBJ, later runs binary only
+        state_file = os.path.join(proj, "work", "legacy", "state.json")
+        c.binary = 1
+        n0 = len(zbc.EXPORTS)
+        c.align(3)
+        check("legacy: binary export checked on first use",
+              "Binary export checked against OBJ: OK" in " ".join(c.messages[-2:])
+              and json.load(open(state_file))["goz"]["ok"] is True
+              and [e[1] for e in zbc.EXPORTS[n0:]] == ["goz", "goz", "obj", "obj"]
+              and err(truth) < 0.004, f"{zbc.EXPORTS[n0:]} {c.messages[-2:]} {err(truth):.5f}")
+        n0 = len(zbc.EXPORTS)
+        c.align(3)
+        check("legacy: binary run", [e[1] for e in zbc.EXPORTS[n0:]] == ["goz", "goz"]
+              and err(truth) < 0.004, f"{zbc.EXPORTS[n0:]} {err(truth):.5f}")
+        c.restore()
+        check("legacy: restore after a binary run", err(truth) < 0.004)
+        zbc.GOZ_MODE = "none"
+        n0 = len(zbc.EXPORTS)
+        c.align(3)
+        check("legacy: no GoZ written -> retried with OBJ",
+              json.load(open(state_file))["goz"]["ok"] is False and err(truth) < 0.004
+              and zbc.EXPORTS[-2:] == [(101, "obj"), (202, "obj")], f"{zbc.EXPORTS[n0:]}")
+        zbc.GOZ_MODE = "bad_import"
+        c.binary = 0; c.align(3); c.binary = 1   # switch off and on: checked again
+        c.align(3)
+        check("legacy: bad binary import falls back to OBJ",
+              "did not round-trip" in " ".join(c.messages[-2:]) and err(truth) < 0.004
+              and json.load(open(state_file))["goz"]["ok"] is False, f"{c.messages[-2:]} {err(truth):.5f}")
+        zbc.GOZ_MODE = "ok"
+        c.binary = 0; c.align(3); c.binary = 1
+        c.align(3)
+        check("legacy: re-check after switching back on", json.load(open(state_file))["goz"]["ok"] is True)
+        zbc.GOZ_MODE = "ok"
+        c.binary = 0
         zbc.select_subtool(1); c.simple(lb.A_UNDO_POINT)
         check("legacy: undo point", c.counts == (3, 4), str(c.counts))
         c.simple(lb.A_SWAP)
@@ -654,7 +689,7 @@ def test_legacy(tmp):
         c.align(6)
         check("legacy: next candidate", "pose 2 of" in c.messages[-1], c.messages[-1])
         state = json.load(open(os.path.join(proj, "work", "legacy", "state.json")))
-        check("legacy: trash emptied after imports", len(state["trash"]) <= 1, str(state["trash"]))
+        check("legacy: trash emptied after imports", len(state["trash"]) <= 2, str(state["trash"]))
         zbc.select_subtool(1)
         c.begin(20); c._info(10); c.txt = zbc.get_active_tool_path()
         st_, *_ , msg_, _ = c.send()

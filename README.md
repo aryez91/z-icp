@@ -92,7 +92,8 @@ Install (needs the same Python as above):
 
 1. Unpack Z-ICP somewhere permanent (not `Program Files`) and run **`install_legacy.bat`**.
 2. In ZBrush: **ZScript > Load** > `legacy\build\ZIcpLegacy.txt`.
-3. Run **`legacy\copy_to_zbrush.bat`** so it loads at every start, then restart ZBrush.
+3. Run **`legacy\copy_to_zbrush.bat`** so it loads at every start, then restart ZBrush. It lists
+   the ZBrush versions it finds; pick one, several or all.
 
 The tools are in **ZPlugin > Z-ICP Legacy**. If you move the Z-ICP folder, repeat all three steps.
 

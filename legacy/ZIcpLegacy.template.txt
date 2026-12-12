@@ -2,7 +2,7 @@
 // Adds ZPlugin > Z-ICP Legacy. Same alignment as Z-ICP for ZBrush 2026+, through a small
 // Python helper (server\legacy_bridge.py) that this plugin starts by itself.
 //
-// Do not load this template directly: install_legacy.bat writes legacy\build\ZIcpLegacy.txt
+// Do not load this template directly: install.bat writes legacy\build\ZIcpLegacy.txt
 // with your Z-ICP folder filled in. Load that one with ZScript > Load.
 //
 // The plugin and the helper talk through files in <Z-ICP>\work\legacy:
@@ -234,7 +234,7 @@
 	[NoteBar, ""]
 	[If, zFail == 1,
 		[VarSet, zStatus, 1]
-		[VarSet, zMsg, "The Z-ICP helper did not start. Run legacy\start_helper.bat in your Z-ICP folder once, then press the button again. (Run install_legacy.bat first if you have not.)"]
+		[VarSet, zMsg, "The Z-ICP helper did not start. Run legacy\start_helper.bat in your Z-ICP folder once, then press the button again. (Run install.bat first if you have not.)"]
 	]
 	[If, zFail == 2,
 		[VarSet, zStatus, 0]

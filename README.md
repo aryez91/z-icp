@@ -101,8 +101,10 @@ Install (Windows, same Python requirement as above):
 2. In ZBrush: **ZScript > Load** and pick `legacy\build\ZIcpLegacy.txt`. The palette appears
    under **ZPlugin > Z-ICP Legacy**, and ZBrush saves a compiled `ZIcpLegacy.zsc` next to it.
 3. To have it at every start, run **`legacy\copy_to_zbrush.bat`** once. It copies the `.zsc`
-   into your ZBrush's `ZStartup\ZPlugs64` folder (it asks for administrator rights, since
-   ZBrush lives in Program Files). Or copy it there by hand.
+   into each ZBrush's plugin folder: `ZStartup\ZPlugs64` in the install folder for ZBrush 2021
+   to 2026.0 (it asks for administrator rights, since that is in Program Files), and the
+   per-user `%APPDATA%\Maxon\ZBrush_...\ZStartUp\ZPlugs64` for ZBrush 2026.1 and newer. Or
+   copy it there by hand (in 2026.1+: Preferences > Asset Directory > Open Directory).
 
 If you move the Z-ICP folder, run `install_legacy.bat` again and repeat steps 2 and 3.
 

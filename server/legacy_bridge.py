@@ -35,7 +35,7 @@ import traceback
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
-VERSION = "1.3.0"
+VERSION = "1.3.1"
 MAGIC_REQ, MAGIC_REPLY, PROTOCOL = 7001.0, 7002.0, 1.0
 REQ_SLOTS, REPLY_SLOTS = 48, 20
 INT_REQ = {4, 43, 44}          # request slots holding int32 SubTool ids

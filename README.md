@@ -66,8 +66,8 @@ again only when the release notes say the requirements changed.
 
 ### Uninstall
 
-Run `disable_autoload.bat` (note: it clears the whole `ZBRUSH_PLUGIN_PATH` variable, so
-re-add any other plugin folders you had in it), then delete the folder.
+Run `disable_autoload.bat` (it removes only the Z-ICP folder from `ZBRUSH_PLUGIN_PATH`),
+then delete the folder.
 
 ## Quick start
 

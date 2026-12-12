@@ -85,48 +85,23 @@ top of ZBrush says what to do next.
 
 ## ZBrush 2021 to 2025: Z-ICP Legacy
 
-ZBrush got Python scripting only in 2026. For older versions (2021 to 2025, Pixologic and
-Maxon builds alike) there is **Z-ICP Legacy**, a ZScript plugin that adds
-**ZPlugin > Z-ICP Legacy**. The alignment is the same code; a small Python helper does the
-maths and keeps the state, and the plugin starts it by itself on the first button press.
+ZBrush before 2026 has no Python, so these versions get **Z-ICP Legacy**, a ZScript plugin
+with the same alignment. **Test stage:** please report how it works in your ZBrush version.
 
-**Status: test stage.** It is built and tested against a stand-in for ZBrush, but has not yet
-been run in every ZBrush version. Please report what works and what does not.
+Install (needs the same Python as above):
 
-Install (Windows, same Python requirement as above):
+1. Unpack Z-ICP somewhere permanent (not `Program Files`) and run **`install_legacy.bat`**.
+2. In ZBrush: **ZScript > Load** > `legacy\build\ZIcpLegacy.txt`.
+3. Run **`legacy\copy_to_zbrush.bat`** so it loads at every start, then restart ZBrush.
 
-1. Unpack Z-ICP somewhere permanent (not `Program Files`), and double-click
-   **`install_legacy.bat`**. It builds the Python environment and writes
-   `legacy\build\ZIcpLegacy.txt` with your folder's path in it.
-2. In ZBrush: **ZScript > Load** and pick `legacy\build\ZIcpLegacy.txt`. The palette appears
-   under **ZPlugin > Z-ICP Legacy**, and ZBrush saves a compiled `ZIcpLegacy.zsc` next to it.
-3. To have it at every start, run **`legacy\copy_to_zbrush.bat`** once. It copies the `.zsc`
-   into each ZBrush's plugin folder: `ZStartup\ZPlugs64` in the install folder for ZBrush 2021
-   to 2026.0 (it asks for administrator rights, since that is in Program Files), and the
-   per-user `%APPDATA%\Maxon\ZBrush_...\ZStartUp\ZPlugs64` for ZBrush 2026.1 and newer. Or
-   copy it there by hand (in 2026.1+: Preferences > Asset Directory > Open Directory).
+The tools are in **ZPlugin > Z-ICP Legacy**. If you move the Z-ICP folder, repeat all three steps.
 
-If you move the Z-ICP folder, run `install_legacy.bat` again and repeat steps 2 and 3.
+Use it like the [Quick start](#quick-start) above. It has the same tools as the 2026 version
+except **Merge**. Good to know:
 
-What it has: Set Source / Target, Swap, Auto Align and Next Candidate, Pick In 3D View, Pick
-Mode with Add Point / Undo Point / Clear Points, Align Points, Points + ICP, ICP Refine,
-Restore Source (5 steps), Allow Scale, Pt To Plane, Ignore Masked, Binary Export, Reuse
-Target, the ICP sliders, and Self Test.
-Use it like the [Quick start](#quick-start) above.
-
-Differences from the ZBrush 2026 version:
-
-- **No Merge** yet.
-- **Binary Export** (on by default) works as in the 2026 version: the first run also exports
-  OBJ and compares, and if ZBrush handles GoZ differently it switches itself off and uses OBJ
-  (slower on big scans; there a mask only comes along on SubTools that have polypaint).
-- Result messages are short (ZScript strings hold 255 characters). Longer reports go to
-  `work\legacy\report.txt`; the log is `work\legacy\helper.log`.
-- The helper (`server\legacy_bridge.py`) runs in the background and stops by itself a few
-  seconds after ZBrush closes. **Stop Helper** ends it sooner, **Check Helper** shows whether
-  it runs. A console window may flash when it starts.
-- If the plugin says the helper did not start, double-click `legacy\start_helper.bat` and
-  press the button again.
+- If the plugin says the helper did not start, run `legacy\start_helper.bat` and press the
+  button again.
+- Full result reports are in `work\legacy\report.txt`, the log in `work\legacy\helper.log`.
 
 ## Ignore noisy or bad areas: masking
 

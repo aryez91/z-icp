@@ -17,14 +17,35 @@ if not exist "%ZSC%" (
 set "FOUND=0"
 if /i "%~1"=="admin" goto :programfiles
 
-rem ---- ZBrush 2026.1 and newer: per-user folder, no admin needed ----------------------
-for /d %%Z in ("%APPDATA%\Maxon\ZBrush_*") do (
-    if not exist "%%~Z\ZStartUp\ZPlugs64" mkdir "%%~Z\ZStartUp\ZPlugs64"
-    copy /y "%ZSC%" "%%~Z\ZStartUp\ZPlugs64\ZIcpLegacy.zsc" >nul && (
-        echo Installed into %%~Z\ZStartUp\ZPlugs64
+rem ---- a folder dropped onto this file, or given as its argument -----------------------
+if not "%~1"=="" if exist "%~1\" (
+    copy /y "%ZSC%" "%~1\ZIcpLegacy.zsc" && (
+        echo Installed into %~1
         set "FOUND=1"
     )
+    goto :done
 )
+
+rem ---- ZBrush 2026.1 and newer: per-user folder, no admin needed ----------------------
+echo Looking for ZBrush plugin folders in %APPDATA%\Maxon ...
+if exist "%APPDATA%\Maxon" (
+    rem every existing ZPlugs64 folder there
+    for /f "delims=" %%D in ('dir /s /b /ad "%APPDATA%\Maxon\ZPlugs64" 2^>nul') do (
+        copy /y "%ZSC%" "%%D\ZIcpLegacy.zsc" >nul && (
+            echo Installed into %%D
+            set "FOUND=1"
+        ) || echo Could not copy into %%D
+    )
+    rem a ZBrush user folder without ZPlugs64 yet
+    if "!FOUND!"=="0" for /d %%Z in ("%APPDATA%\Maxon\*ZBrush*") do (
+        mkdir "%%~Z\ZStartUp\ZPlugs64" 2>nul
+        copy /y "%ZSC%" "%%~Z\ZStartUp\ZPlugs64\ZIcpLegacy.zsc" >nul && (
+            echo Installed into %%~Z\ZStartUp\ZPlugs64
+            set "FOUND=1"
+        ) || echo Could not copy into %%~Z\ZStartUp\ZPlugs64
+    )
+)
+if "!FOUND!"=="0" echo   none found there.
 
 rem ---- ZBrush 2021 to 2026.0: install folder in Program Files, needs admin ------------
 set "OLD=0"
@@ -58,8 +79,9 @@ if "!FOUND!"=="0" (
     echo.
     echo No ZBrush plugin folder found. Copy
     echo   %ZSC%
-    echo by hand into your ZBrush's ZStartup\ZPlugs64 folder. In ZBrush 2026.1 and newer that
-    echo folder is under Preferences ^> Asset Directory ^> Open Directory.
+    echo by hand into your ZBrush's ZStartup\ZPlugs64 folder, or drag that folder onto this
+    echo file. In ZBrush 2026.1 and newer it is under Preferences ^> Asset Directory ^> Open
+    echo Directory, then ZStartUp\ZPlugs64.
 )
 echo.
 echo Restart ZBrush: the tools are under ZPlugin ^> Z-ICP Legacy.

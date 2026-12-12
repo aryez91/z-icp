@@ -8,36 +8,38 @@ set "PYTHONHOME="
 set "ROOT=%CD%"
 
 rem ---- 1. find a Python to build the virtual environment with ----------------------------
-rem open3d (Pick In 3D View, Merge) has builds for Python 3.10 to 3.14 only, so prefer those
-rem through the py launcher, newest well-tested first; fall back to any Python 3.
-set "PY="
-for %%V in (3.12 3.11 3.13 3.10 3.14) do (
-    if not defined PY py -%%V -c "import venv" >nul 2>&1 && set "PY=py -%%V"
-)
-if not defined PY py -3 -c "import venv" >nul 2>&1 && set "PY=py -3"
-if not defined PY python -c "import venv" >nul 2>&1 && set "PY=python"
-if not defined PY if exist "%USERPROFILE%\miniconda3\python.exe" set PY="%USERPROFILE%\miniconda3\python.exe"
-if not defined PY (
-    echo.
-    echo No Python found. Install 64-bit Python 3.12 from python.org and run this again.
-    pause
-    exit /b 1
-)
+rem open3d (Pick In 3D View, Merge) has builds for 64-bit Python 3.10 to 3.14 only.
+set "OKVER=import sys,struct,venv;sys.exit(0 if (3,10)<=sys.version_info[:2]<=(3,14) and struct.calcsize('P')==8 else 1)"
+set "PYURL=https://www.python.org/ftp/python/3.12.10/python-3.12.10-amd64.exe"
+call :findpy
+if defined PY goto :pyok
+echo.
+echo No Python that Z-ICP can use was found: it needs 64-bit Python 3.10 to 3.14 (for open3d).
+echo Python 3.12 can be installed now for your Windows user only. No admin rights needed,
+echo and any other Python versions you have stay as they are.
+choice /c YN /m "Install Python 3.12 now"
+if errorlevel 2 goto :nopy
+call :installpy
+call :findpy
+if defined PY goto :pyok
+:nopy
+echo.
+echo Install 64-bit Python 3.12 yourself, then run install.bat again:
+echo   https://www.python.org/downloads/release/python-31210/  ("Windows installer (64-bit)")
+pause
+exit /b 1
+:pyok
 set "PYVER=?"
-%PY% -c "import sys,struct;print('%%d.%%d, %%d-bit' %% (sys.version_info[0],sys.version_info[1],struct.calcsize('P')*8))" > "%TEMP%\zicp_pyver.txt" 2>nul
+%PY% -c "import sys;print('%%d.%%d' %% sys.version_info[:2])" > "%TEMP%\zicp_pyver.txt" 2>nul
 set /p PYVER=<"%TEMP%\zicp_pyver.txt"
 del "%TEMP%\zicp_pyver.txt" >nul 2>&1
 echo Using Python %PYVER%: %PY%
-set "OKVER=import sys,struct;sys.exit(0 if (3,10)<=sys.version_info[:2]<=(3,14) and struct.calcsize('P')==8 else 1)"
-set "PYOK=1"
-%PY% -c "%OKVER%" >nul 2>&1 || set "PYOK=0"
 
-rem ---- 2. virtual environment with numpy, scipy (needed) and open3d (optional) ----------
+rem ---- 2. virtual environment with numpy, scipy, open3d ---------------------------------
 rem an environment left by an earlier run on a Python open3d cannot use is rebuilt
 if not exist "server\.venv\Scripts\python.exe" goto :makevenv
-if "%PYOK%"=="0" goto :havevenv
 "server\.venv\Scripts\python.exe" -c "%OKVER%" >nul 2>&1 && goto :havevenv
-echo Rebuilding server\.venv with Python %PYVER% (the old one has no open3d builds)...
+echo Rebuilding server\.venv with Python %PYVER%: the old one used a Python open3d does not support.
 rmdir /s /q "server\.venv"
 if exist "server\.venv\Scripts\python.exe" (
     echo Could not delete server\.venv: close ZBrush, run stop_server.bat, then run this again.
@@ -50,11 +52,6 @@ if errorlevel 1 goto :fail
 "server\.venv\Scripts\python.exe" -m pip install --upgrade pip
 "server\.venv\Scripts\python.exe" -m pip install -r "server\requirements.txt"
 if errorlevel 1 goto :fail
-echo.
-echo Installing open3d (optional: Pick In 3D View and Merge)...
-set "O3D=1"
-"server\.venv\Scripts\python.exe" -m pip install "open3d>=0.19"
-if errorlevel 1 set "O3D=0"
 
 rem ---- 3. config.json (which Python the plugin starts the server with) ------------------
 "server\.venv\Scripts\python.exe" -c "import json,os;json.dump({'python':os.path.abspath(r'server\.venv\Scripts\python.exe'),'port':8765},open('config.json','w'),indent=1)"
@@ -76,13 +73,6 @@ echo.
 call "%~dp0enable_autoload.bat" nopause
 echo.
 echo Done.
-if "!O3D!"=="0" (
-    echo.
-    echo   NOTE: open3d could not be installed for Python !PYVER!, so Pick In 3D View and
-    echo   Merge will not work. Everything else does. To get them: install 64-bit Python 3.12
-    echo   from python.org, then run install.bat again.
-    echo.
-)
 echo   ZBrush 2026 and newer: restart ZBrush. The tools are under ZPlugin ^> Z-ICP.
 if "!LEGACY!"=="1" (
     echo   ZBrush 2021 to 2025: in ZBrush use ZScript ^> Load on legacy\build\ZIcpLegacy.txt,
@@ -98,3 +88,40 @@ echo.
 echo Installation failed - see the messages above.
 pause
 exit /b 1
+
+rem ---- subroutines ---------------------------------------------------------------------
+:findpy
+rem sets PY to the first 64-bit Python 3.10 to 3.14 found, 3.12 preferred
+set "PY="
+for %%V in (3.12 3.11 3.13 3.10 3.14) do if not defined PY call :trypy py -%%V
+if not defined PY if exist "%LOCALAPPDATA%\Programs\Python\Python312\python.exe" call :trypy "%LOCALAPPDATA%\Programs\Python\Python312\python.exe"
+if not defined PY call :trypy py -3
+if not defined PY call :trypy python
+if not defined PY if exist "%USERPROFILE%\miniconda3\python.exe" call :trypy "%USERPROFILE%\miniconda3\python.exe"
+exit /b 0
+
+:trypy
+%* -c "%OKVER%" >nul 2>&1 && set "PY=%*"
+exit /b 0
+
+:installpy
+rem per-user Python 3.12: winget if present, else the python.org installer
+where winget >nul 2>&1 || goto :installpy_web
+echo Installing Python 3.12 with winget...
+winget install --id Python.Python.3.12 -e --scope user --silent --accept-package-agreements --accept-source-agreements
+call :findpy
+if defined PY exit /b 0
+echo winget did not finish it; using the python.org installer instead.
+:installpy_web
+set "PYEXE=%TEMP%\python-3.12.10-amd64.exe"
+echo Downloading %PYURL% ...
+curl.exe -L -f -s -S -o "%PYEXE%" "%PYURL%"
+if not exist "%PYEXE%" powershell -NoProfile -Command "Invoke-WebRequest -UseBasicParsing -Uri '%PYURL%' -OutFile '%PYEXE%'"
+if not exist "%PYEXE%" (
+    echo The download failed.
+    exit /b 1
+)
+echo Installing Python 3.12 for your user (this takes a minute)...
+start "" /wait "%PYEXE%" /quiet InstallAllUsers=0 InstallLauncherAllUsers=0 Include_launcher=1 PrependPath=0 Include_test=0 Include_doc=0
+del "%PYEXE%" >nul 2>&1
+exit /b 0

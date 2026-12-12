@@ -28,7 +28,7 @@ import urllib.request
 
 import zbrush.commands as zbc
 
-__version__ = "1.3.1"
+__version__ = "1.3.2"
 
 TITLE = "Z-ICP"
 ROOT = "ZPlugin:Z-ICP"

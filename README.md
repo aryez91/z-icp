@@ -26,7 +26,7 @@ Features:
 - **Windows** (the installer and helper scripts are `.bat` files).
 - **ZBrush 2026 or 2027**, which have Python scripting. For **ZBrush 2021 to 2025** use
   [Z-ICP Legacy](#zbrush-2021-to-2025-z-icp-legacy) (a ZScript version, test stage).
-- **Python 3.10 to 3.13, 64-bit**, from [python.org](https://www.python.org/downloads/windows/)
+- **Python 3.10 to 3.14, 64-bit** (3.12 recommended), from [python.org](https://www.python.org/downloads/windows/)
   (or Miniconda). This runs the alignment server; ZBrush's own Python has no numpy. The
   installer puts numpy, scipy and open3d into a private environment inside this folder, so
   your other Python setups are not touched.
@@ -45,7 +45,8 @@ Setup and a full walkthrough, from install to an aligned scan:
    Z-ICP writes its Python environment, settings and logs into its own folder, and Windows
    blocks that there without admin rights.
 2. Double-click **`install.bat`**. It:
-   - builds a Python environment in `server\.venv` with numpy, scipy and open3d,
+   - builds a Python environment in `server\.venv` with numpy, scipy and open3d (it picks a
+     Python that open3d supports if you have several),
    - writes `config.json` (which Python the plugin should start the server with),
    - runs `enable_autoload.bat`, which adds the `plugin` folder to the user environment
      variable `ZBRUSH_PLUGIN_PATH` so ZBrush 2026+ loads the plugin at startup,
@@ -243,8 +244,9 @@ in (exports and backups; safe to delete when you are done).
   Check that the folder path has no unusual characters, or load the plugin by hand.
 - **"Server did not come up"**: run `start_server.bat` and read its output. Usually the
   Python environment is missing or broken: run `install.bat` again.
-- **`install.bat` fails installing open3d**: your Python is probably too new or 32-bit for the
-  open3d wheels. Install a 64-bit Python 3.12, delete `server\.venv`, run `install.bat` again.
+- **`install.bat` says open3d could not be installed**: your Python is too new or 32-bit for
+  open3d, so Pick In 3D View and Merge are off. Install 64-bit Python 3.12 and run
+  `install.bat` again; it switches to it.
 - **"Picked points do not lie on the mesh"**: the action line did not start on the surface,
   or the SubTool was not the active one when the point was added.
 - **Mesh jumps or rescales after import**: **Restore Source**, then run **Self Test**.

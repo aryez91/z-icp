@@ -48,10 +48,12 @@ Setup and a full walkthrough, from install to an aligned scan:
    - builds a Python environment in `server\.venv` with numpy, scipy and open3d,
    - writes `config.json` (which Python the plugin should start the server with),
    - runs `enable_autoload.bat`, which adds the `plugin` folder to the user environment
-     variable `ZBRUSH_PLUGIN_PATH` so ZBrush loads the plugin at startup.
-3. Close ZBrush completely and start it again. The tools are in **ZPlugin > Z-ICP**.
+     variable `ZBRUSH_PLUGIN_PATH` so ZBrush 2026+ loads the plugin at startup,
+   - writes the ZScript for [Z-ICP Legacy](#zbrush-2021-to-2025-z-icp-legacy) (ZBrush 2021 to 2025).
+3. Close ZBrush completely and start it again. The tools are in **ZPlugin > Z-ICP**. Nothing
+   to load by hand.
 
-To load it by hand instead: **ZScript > Python Scripting > Load**, pick `plugin\z_icp.py`.
+To load it by hand anyway: **ZScript > Python Scripting > Load**, pick `plugin\z_icp.py`.
 
 The alignment server starts by itself the first time you align, and keeps running in the
 background (localhost only) and stops by itself a few seconds after ZBrush closes.
@@ -66,8 +68,8 @@ again only when the release notes say the requirements changed.
 
 ### Uninstall
 
-Run `disable_autoload.bat` (note: it clears the whole `ZBRUSH_PLUGIN_PATH` variable, so
-re-add any other plugin folders you had in it), then delete the folder.
+Run `disable_autoload.bat` (it removes only the Z-ICP folder from `ZBRUSH_PLUGIN_PATH`),
+then delete the folder.
 
 ## Quick start
 
@@ -90,9 +92,10 @@ with the same alignment. **Test stage:** please report how it works in your ZBru
 
 Install (needs the same Python as above):
 
-1. Unpack Z-ICP somewhere permanent (not `Program Files`) and run **`install_legacy.bat`**.
-2. In ZBrush: **ZScript > Load** > `legacy\build\ZIcpLegacy.txt`.
-3. Run **`legacy\copy_to_zbrush.bat`** so it loads at every start, then restart ZBrush.
+1. Unpack Z-ICP somewhere permanent (not `Program Files`) and run **`install.bat`**.
+2. In ZBrush: **ZScript > Load** > `legacy\build\ZIcpLegacy.txt` (this also compiles it).
+3. Run **`legacy\copy_to_zbrush.bat`** so it loads at every start, then restart ZBrush. It lists
+   the ZBrush versions it finds; pick one, several or all.
 
 The tools are in **ZPlugin > Z-ICP Legacy**. If you move the Z-ICP folder, repeat all three steps.
 
@@ -219,9 +222,8 @@ server\merge.py          Merge (screened Poisson reconstruction, open3d)
 server\picker.py         Pick In 3D View window (open3d)
 server\legacy_bridge.py  helper for Z-ICP Legacy (ZBrush 2021 to 2025)
 legacy\                  Z-ICP Legacy: ZScript plugin template, start/copy scripts
-install_legacy.bat       one-time setup of Z-ICP Legacy
 tests\run_tests.py       maths tests + plugin end to end against a fake ZBrush module
-install.bat              one-time setup; run again after updating
+install.bat              one-time setup for all versions; run again after updating
 enable_autoload.bat      load the plugin at ZBrush startup
 disable_autoload.bat     stop loading it at startup
 start_server.bat         start the server by hand (shows its output)

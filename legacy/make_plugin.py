@@ -1,9 +1,9 @@
 """Writes legacy/build/ZIcpLegacy.txt: the ZScript template with this Z-ICP folder filled in.
 
-    python legacy/make_plugin.py          (install_legacy.bat runs this)
+    python legacy/make_plugin.py          (install.bat runs this)
 
 ZScript cannot find out where Z-ICP lives, so the paths are written into the script. Run it
-again (or install_legacy.bat) after moving the Z-ICP folder, then load the new script.
+again (or install.bat) after moving the Z-ICP folder, then load the new script.
 """
 import os
 import sys
@@ -37,4 +37,4 @@ if __name__ == "__main__":
         print("Wrote", build())
     except UnicodeEncodeError:
         sys.exit("The Z-ICP folder path has characters ZBrush cannot read. Move Z-ICP to a "
-                 "plain path such as D:\\Tools\\Z-ICP and run install_legacy.bat again.")
+                 "plain path such as D:\\Tools\\Z-ICP and run install.bat again.")

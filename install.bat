@@ -1,6 +1,6 @@
 @echo off
-rem Z-ICP installer: creates the server's Python environment and registers the plugin.
-rem "install.bat legacy" (used by install_legacy.bat) only builds the environment.
+rem Z-ICP installer, for every ZBrush version: creates the server's Python environment,
+rem registers the plugin for ZBrush 2026+ and writes the Z-ICP Legacy ZScript for 2021-2025.
 setlocal EnableDelayedExpansion
 cd /d "%~dp0"
 set "PYTHONPATH="
@@ -37,12 +37,25 @@ rem ---- 4. quick self check of the alignment code -----------------------------
 "server\.venv\Scripts\python.exe" -c "import sys;sys.path.insert(0,r'server');import icp_core,numpy,scipy;print('Server environment OK: numpy',numpy.__version__,'scipy',scipy.__version__)"
 if errorlevel 1 goto :fail
 
+rem ---- 5. Z-ICP Legacy ZScript with this folder's paths (ZBrush 2021 to 2025) ----------
+set "LEGACY=1"
+"server\.venv\Scripts\python.exe" -I "legacy\make_plugin.py"
+if errorlevel 1 set "LEGACY=0"
+rem (an old install_legacy.bat calls "install.bat legacy" and prints its own steps)
 if /i "%~1"=="legacy" exit /b 0
+
+rem ---- 6. ZBrush 2026 and newer: load the Python plugin at startup -------------------
 echo.
 call "%~dp0enable_autoload.bat" nopause
 echo.
-echo Done. Restart ZBrush; the tools are under  ZPlugin ^> Z-ICP.
-echo (By hand instead: ZScript ^> Python Scripting ^> Load ^> plugin\z_icp.py)
+echo Done.
+echo   ZBrush 2026 and newer: restart ZBrush. The tools are under ZPlugin ^> Z-ICP.
+if "!LEGACY!"=="1" (
+    echo   ZBrush 2021 to 2025: in ZBrush use ZScript ^> Load on legacy\build\ZIcpLegacy.txt,
+    echo     then run legacy\copy_to_zbrush.bat so it loads at every start.
+) else (
+    echo   ZBrush 2021 to 2025: the Legacy script could not be written, see above.
+)
 pause
 exit /b 0
 

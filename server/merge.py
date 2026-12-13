@@ -17,9 +17,9 @@ class MergeError(Exception):
 def _open3d():
     try:
         import open3d as o3d  # noqa: F401
-    except ImportError:
-        raise MergeError("Merging needs the open3d package in the server's Python. "
-                         "Run install.bat again (it installs it), then press Stop Server.")
+    except ImportError as e:
+        from picker import open3d_error  # same folder: names the Python and the real reason
+        raise MergeError("Merge: " + open3d_error(e))
     return o3d
 
 

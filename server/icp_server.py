@@ -258,7 +258,8 @@ def main() -> None:
         httpd = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
         httpd.stop_event = stop
         threading.Thread(target=httpd.serve_forever, daemon=True).start()
-        log(f"Z-ICP server {VERSION} listening on http://127.0.0.1:{args.port}")
+        log(f"Z-ICP server {VERSION} listening on http://127.0.0.1:{args.port}, "
+            f"Python {sys.version.split()[0]} ({sys.executable})")
     except OSError as e:
         log(f"HTTP port {args.port} not available ({e}); serving file requests only.")
         if not ipc:

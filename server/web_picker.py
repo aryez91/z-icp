@@ -25,7 +25,7 @@ import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PAGE = os.path.join(HERE, "web_picker.html")
-MAX_TRIS = 2_000_000  # per scan; denser scans are shown as points (they look solid anyway)
+MAX_TRIS = 1_000_000  # per scan; denser scans are shown as points (they look solid anyway)
 GONE_AFTER = 180.0   # no sign of the page for this long (tab closed, browser quit): finish
 FIRST_CONTACT = 120.0  # the browser has this long to load the page
 
@@ -54,7 +54,7 @@ def triangles(faces):
     """(n, 3) or (n, 4) faces, -1 = no 4th corner -> (m, 3) triangles, or None."""
     if faces is None:
         return None
-    f = np.asarray(faces, dtype=np.int64)
+    f = np.asarray(faces)
     if f.ndim != 2 or f.shape[1] not in (3, 4) or not len(f):
         return None
     if f.shape[1] == 3:
@@ -63,14 +63,23 @@ def triangles(faces):
     return np.vstack((f[:, :3], f[quad][:, [0, 2, 3]]))
 
 
+def triangle_count(faces) -> int:
+    f = np.asarray(faces)
+    if f.ndim != 2 or f.shape[1] not in (3, 4):
+        return 0
+    return len(f) + (int(np.count_nonzero(f[:, 3] >= 0)) if f.shape[1] == 4 else 0)
+
+
 def prepare(pts, faces, fallback_idx):
     """What the browser shows of one scan: (vertex indices, triangles in those indices or
     None). Shaded surfaces for scans up to MAX_TRIS triangles, where points would look sparse;
     denser scans, or ones without usable faces: the point subsample given."""
+    # dense scans already look solid as points, and stay light (checked before building
+    # anything, so a huge scan costs no extra memory here)
+    if faces is None or triangle_count(faces) > MAX_TRIS:
+        return np.asarray(fallback_idx), None
     tris = triangles(faces)
     if tris is None or tris.max() >= len(pts) or tris.min() < 0:
-        return np.asarray(fallback_idx), None
-    if len(tris) > MAX_TRIS:  # dense scans already look solid as points, and stay light
         return np.asarray(fallback_idx), None
     used = np.unique(tris)  # vertices on no face would only be loose dots
     remap = np.full(len(pts), -1, dtype=np.int64)

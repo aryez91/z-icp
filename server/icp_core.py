@@ -130,7 +130,7 @@ class ObjFile:
         if not rows:
             return None
         rows = [re.sub(rb"/\S*", b"", r).split() for r in rows]
-        out = np.full((len(rows), 4), -1, dtype=np.int64)
+        out = np.full((len(rows), 4), -1, dtype=np.int32)
         by_len: dict = {}
         for i, r in enumerate(rows):
             by_len.setdefault(len(r), []).append(i)
@@ -232,9 +232,9 @@ class GozFile:
         if self._faces_at is None:
             return None
         at, fc = self._faces_at
-        f = np.frombuffer(self.data, dtype="<u4", count=fc * 4, offset=at).reshape(-1, 4)
-        f = f.astype(np.int64)
-        f[f == 0xFFFFFFFF] = -1
+        # read as int32 straight from the file data, no copy: 0xFFFFFFFF ("no 4th corner")
+        # reads as -1 (a scan has far fewer than 2**31 vertices)
+        f = np.frombuffer(self.data, dtype="<i4", count=fc * 4, offset=at).reshape(-1, 4)
         if f[:, :3].min() < 0 or f.max() >= self.count:
             return None
         return f

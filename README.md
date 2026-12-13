@@ -152,7 +152,7 @@ Both scans must be SubTools of the same tool, in Edit mode, with nothing hidden.
      window and the pairs are stored. The window can open behind ZBrush; check the taskbar.
      On PCs where open3d cannot run (older CPUs without AVX, some virtual machines) the same
      view opens in your **web browser** instead: pick the same way, then press **Done** (or
-     close the tab). Scans up to 2 million triangles show as shaded surfaces there (clicks
+     close the tab). Scans up to 1 million triangles show as shaded surfaces there (clicks
      land on the surface; `S` or the Points button switches to points); denser ones as
      points, which look solid at that density. To always use the browser view, add `"picker": "browser"` to
      `config.json`.

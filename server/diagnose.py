@@ -36,6 +36,26 @@ def main(out_path):
             lines += ["    " + l for l in traceback.format_exc().rstrip().splitlines()]
     if os.name == "nt":
         lines.append("")
+        try:  # open3d's Windows build needs AVX2; "DLL initialization routine failed" without it
+            import ctypes
+            import winreg
+            k = winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE,
+                               r"HARDWARE\DESCRIPTION\System\CentralProcessor\0")
+            cpu = winreg.QueryValueEx(k, "ProcessorNameString")[0].strip()
+            has = ctypes.windll.kernel32.IsProcessorFeaturePresent
+            lines.append(f"CPU: {cpu}   AVX: {'yes' if has(39) else 'NO'}   "
+                         f"AVX2: {'yes' if has(40) else 'NO'}")
+        except Exception as e:
+            lines.append(f"CPU: could not read ({e})")
+        try:
+            import subprocess
+            gpu = subprocess.run(["powershell", "-NoProfile", "-Command",
+                                  "Get-CimInstance Win32_VideoController | ForEach-Object "
+                                  "{ $_.Name + '  driver ' + $_.DriverVersion }"],
+                                 capture_output=True, text=True, timeout=30).stdout.strip()
+            lines += [f"GPU: {g.strip()}" for g in gpu.splitlines() if g.strip()] or ["GPU: ?"]
+        except Exception as e:
+            lines.append(f"GPU: could not read ({e})")
         try:
             import winreg
             k = winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE,

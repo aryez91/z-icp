@@ -550,6 +550,67 @@ def test_picker():
     check("picker: pairs in pick order, extra pick dropped", (s, t, ns, nt) == ([3, 5], [2, 5], 3, 2))
 
 
+def test_web_picker():
+    """Pick In 3D View in the browser (open3d fallback): a stand-in browser talks to the page's
+    local server the way web_picker.html does."""
+    import threading
+    import urllib.request
+    import picker
+    import web_picker
+    rng = np.random.default_rng(7)
+    src, tgt = rng.normal(size=(500, 3)), rng.normal(size=(700, 3)) * 50
+    seen = {}
+
+    def browser(url):
+        def go():
+            base, q = url.split("/?")
+            seen["page"] = b"Pick In 3D View" in urllib.request.urlopen(f"{base}/?{q}").read()
+            meta = json.load(urllib.request.urlopen(f"{base}/meta?{q}"))
+            seen["meta"] = (meta["n"], meta["n_src"], meta["normals"])
+            pos = np.frombuffer(urllib.request.urlopen(f"{base}/pos?{q}").read(), "<f4")
+            seen["pos"] = pos.size
+            try:
+                urllib.request.urlopen(f"{base}/meta?t=wrong")
+                seen["token"] = False
+            except Exception:
+                seen["token"] = True
+            body = json.dumps({"picked": [3, 500 + 4, 10, 500 + 20, 30], "done": True}).encode()
+            urllib.request.urlopen(urllib.request.Request(f"{base}/picks?{q}", data=body)).read()
+        threading.Thread(target=go, daemon=True).start()
+
+    old_open, old_env = web_picker.webbrowser.open, os.environ.get("ZICP_PICKER")
+    web_picker.webbrowser.open = browser
+    os.environ["ZICP_PICKER"] = "browser"
+    try:
+        sp, tp, note = picker.pick_pairs(src, None, tgt, rng.normal(size=(700, 3)))
+    finally:
+        web_picker.webbrowser.open = old_open
+        if old_env is None:
+            os.environ.pop("ZICP_PICKER", None)
+        else:
+            os.environ["ZICP_PICKER"] = old_env
+    check("web picker: page data served", seen.get("page") and seen.get("meta") == (1200, 500, False)
+          and seen.get("pos") == 3600, str(seen))
+    check("web picker: wrong token refused", seen.get("token") is True)
+    check("web picker: picks paired in order, extra dropped",
+          np.allclose(sp, src[[3, 10]]) and np.allclose(tp, tgt[[4, 20]]) and "dropped" in note, note)
+    # where open3d cannot load (as on a CPU without AVX), the browser takes over by itself
+    o3d_ok = subprocess.run([sys.executable, "-c", "import open3d"], capture_output=True).returncode == 0
+    if not o3d_ok:
+        web_picker.webbrowser.open = browser
+        picker.OPEN3D_BROKEN = ""
+        try:
+            sp, tp, note = picker.pick_pairs(src, None, tgt, None)
+        finally:
+            web_picker.webbrowser.open = old_open
+        check("web picker: used by itself when open3d cannot load",
+              len(sp) == 2 and "web browser" in note and picker.OPEN3D_BROKEN, note)
+        picker.OPEN3D_BROKEN = ""
+    lay = web_picker.layout(src, tgt, np.array([1.0, -1.0, -1.0]))
+    check("web picker: scans side by side, Source left",
+          lay[:500, 0].max() < lay[500:, 0].min())
+
+
 def test_legacy(tmp):
     """Z-ICP Legacy: the ZScript plugin's mirror (tests/legacy_client.py) against the helper."""
     import re
@@ -738,6 +799,7 @@ if __name__ == "__main__":
         test_obj_roundtrip(tmp)
         test_core_math()
         test_picker()
+        test_web_picker()
         test_server_follows_zbrush(tmp)
         test_plugin_end_to_end(tmp)
         test_legacy(tmp)

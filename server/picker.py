@@ -60,13 +60,60 @@ def pick_pairs(src_pts, src_nrm, tgt_pts, tgt_nrm, view_signs=(1.0, -1.0, -1.0),
         return src_pts[s[:k]].tolist(), tgt_pts[t[:k]].tolist(), ""
     si = _subsample(len(src_pts), MAX_POINTS, 1)
     ti = _subsample(len(tgt_pts), MAX_POINTS, 2)
+    s_n = np.asarray(src_nrm, float)[si] if src_nrm is not None else None
+    t_n = np.asarray(tgt_nrm, float)[ti] if tgt_nrm is not None else None
+    note = ""
+    res = None
+    if not _browser_only():
+        res, why = _open3d_window(src_pts[si], s_n, tgt_pts[ti], t_n, view_signs, timeout)
+        if res is None:  # open3d cannot run on this PC: same view in the web browser instead
+            global OPEN3D_BROKEN
+            OPEN3D_BROKEN = why
+            note = "(open3d cannot run on this PC, so the 3D view opened in your web browser.)"
+    if res is None:
+        import web_picker  # same folder
+        try:
+            picked, opened = web_picker.run(src_pts[si], s_n, tgt_pts[ti], t_n, view_signs,
+                                            TITLE, timeout)
+        except web_picker.WebPickError as e:
+            raise PickError(str(e))
+        res = {"picked": picked, "opened": opened}
+    global LAST_OPENED
+    LAST_OPENED = float(res.get("opened") or 0.0)
+    s, t, ns, nt = pair_up(res["picked"], int(len(si)))
+    if ns != nt:
+        note = note + (" " if note else "") + (f"{ns} points on the Source and {nt} on the Target: the last "
+                f"{abs(ns - nt)} unmatched pick{'s were' if abs(ns - nt) > 1 else ' was'} dropped.")
+    return src_pts[si[s]].tolist(), tgt_pts[ti[t]].tolist(), note
+
+
+OPEN3D_BROKEN = ""  # why open3d could not run, once known: skip straight to the browser
+
+
+def _browser_only() -> bool:
+    """Browser view when open3d is known not to work, or asked for: "picker": "browser" in
+    config.json (or the environment variable ZICP_PICKER=browser)."""
+    if OPEN3D_BROKEN or os.environ.get("ZICP_PICKER", "").lower() == "browser":
+        return True
+    try:
+        cfg = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "config.json")
+        return str(json.load(open(cfg)).get("picker", "")).lower() == "browser"
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
+def _open3d_window(src, s_n, tgt, t_n, view_signs, timeout):
+    """Runs the open3d window in its own process. Returns (result, "") when it ran, or
+    (None, reason) when open3d cannot run here (fall back to the browser); raises PickError
+    for other failures."""
     with tempfile.TemporaryDirectory(prefix="zicp_pick_") as tmp:
         inp, out = os.path.join(tmp, "in.npz"), os.path.join(tmp, "out.json")
-        np.savez(inp, src=src_pts[si], tgt=tgt_pts[ti],
-                 src_n=np.asarray(src_nrm, float)[si] if src_nrm is not None else np.zeros(0),
-                 tgt_n=np.asarray(tgt_nrm, float)[ti] if tgt_nrm is not None else np.zeros(0),
+        np.savez(inp, src=src, tgt=tgt,
+                 src_n=s_n if s_n is not None else np.zeros(0),
+                 tgt_n=t_n if t_n is not None else np.zeros(0),
                  signs=np.asarray(view_signs, float))
         flags = 0x08000000 if os.name == "nt" else 0  # CREATE_NO_WINDOW: no console
+        t0 = time.time()
         try:
             p = subprocess.run([sys.executable, "-I", os.path.abspath(__file__), inp, out],
                                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
@@ -74,17 +121,14 @@ def pick_pairs(src_pts, src_nrm, tgt_pts, tgt_nrm, view_signs=(1.0, -1.0, -1.0),
         except subprocess.TimeoutExpired:
             raise PickError("The 3D view was open for over an hour and was closed.")
         res = json.load(open(out)) if os.path.isfile(out) else None
-        if res is None or res.get("error"):
-            err = (res or {}).get("error") or p.stderr.decode("utf-8", "replace")[-800:]
-            raise PickError(f"The 3D view could not open: {err.strip() or 'unknown error'}")
-    global LAST_OPENED
-    LAST_OPENED = float(res.get("opened") or 0.0)
-    s, t, ns, nt = pair_up(res["picked"], int(len(si)))
-    note = ""
-    if ns != nt:
-        note = (f"{ns} points on the Source and {nt} on the Target: the last "
-                f"{abs(ns - nt)} unmatched pick{'s were' if abs(ns - nt) > 1 else ' was'} dropped.")
-    return src_pts[si[s]].tolist(), tgt_pts[ti[t]].tolist(), note
+    if res is not None and not res.get("error"):
+        return res, ""
+    err = ((res or {}).get("error") or p.stderr.decode("utf-8", "replace")[-800:]).strip()
+    # open3d failed to load or to make a window, or its process died at once (a CPU without
+    # AVX can crash it outright): the browser view still works
+    if (res or {}).get("fallback") or (res is None and time.time() - t0 < 30):
+        return None, err or f"the open3d process ended with code {p.returncode}"
+    raise PickError(f"The 3D view could not open: {err or 'unknown error'}")
 
 
 def _foreground(title: str) -> None:
@@ -185,7 +229,7 @@ def _window(inp: str, out: str) -> None:
     try:
         import open3d as o3d
     except ImportError as e:
-        json.dump({"error": open3d_error(e)}, open(out, "w"))
+        json.dump({"error": open3d_error(e), "fallback": True}, open(out, "w"))
         return
     d = np.load(inp)
     sig = d["signs"]
@@ -211,8 +255,8 @@ def _window(inp: str, out: str) -> None:
 
     vis = o3d.visualization.VisualizerWithEditing()
     if not vis.create_window(window_name=TITLE, width=1400, height=850):
-        json.dump({"error": "no OpenGL window could be created on this computer."},
-                  open(out, "w"))
+        json.dump({"error": "open3d could not create an OpenGL window on this computer.",
+                   "fallback": True}, open(out, "w"))
         return
     vis.add_geometry(both)
     opt = vis.get_render_option()

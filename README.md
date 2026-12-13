@@ -113,6 +113,8 @@ except **Merge**. Good to know:
   not `server\.venv` in your Z-ICP folder, an old helper was still running: close ZBrush, run
   `install.bat` (it stops old helpers), start ZBrush. If it mentions a DLL, install the
   [Visual C++ Redistributable (x64)](https://aka.ms/vs/17/release/vc_redist.x64.exe).
+  If open3d cannot run on the PC at all (for example a Xeon 5500/5600 without AVX), Pick In
+  3D View opens in the web browser by itself; only Merge needs open3d.
 - **"Unable to Save File ... @@LEGACY_DIR@@"** (1.3.2 and older): ZBrush loaded the template
   `legacy\ZIcpLegacy.template.txt` instead of the plugin. Load `legacy\build\ZIcpLegacy.txt`
   and restart ZBrush. 1.3.3 and newer remove the template from that list and warn instead.
@@ -147,6 +149,10 @@ Both scans must be SubTools of the same tool, in Edit mode, with nothing hidden.
      real scale). Shift+click a spot on the Source, then the
      same spot on the Target, and repeat. Shift+right-click removes the last pick. Close the
      window and the pairs are stored. The window can open behind ZBrush; check the taskbar.
+     On PCs where open3d cannot run (older CPUs without AVX, some virtual machines) the same
+     view opens in your **web browser** instead: pick the same way, then press **Done** (or
+     close the tab). To always use the browser view, add `"picker": "browser"` to
+     `config.json`.
    - **In ZBrush**: **Pick Mode** switches to Move with the action line (press `Y` if the
      Gizmo shows instead). For each landmark select the SubTool (Alt+click), click-drag a
      short action line that *starts* on the landmark, and press **Add Point**. The point is
@@ -232,6 +238,7 @@ server\icp_core.py       alignment maths, GoZ/OBJ reading and vertex rewrite
 server\global_reg.py     Auto Align (FPFH + RANSAC global registration)
 server\merge.py          Merge (screened Poisson reconstruction, open3d)
 server\picker.py         Pick In 3D View window (open3d)
+server\web_picker.*      Pick In 3D View in the web browser, when open3d cannot run
 server\legacy_bridge.py  helper for Z-ICP Legacy (ZBrush 2021 to 2025)
 legacy\                  Z-ICP Legacy: ZScript template (build\ = the plugin to load), start/copy scripts
 tests\run_tests.py       maths tests + plugin end to end against a fake ZBrush module

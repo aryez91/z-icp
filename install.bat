@@ -59,7 +59,8 @@ if errorlevel 1 goto :fail
 if errorlevel 1 goto :fail
 
 rem ---- 3. config.json (which Python the plugin starts the server with) ------------------
-"server\.venv\Scripts\python.exe" -c "import json,os;json.dump({'python':os.path.abspath(r'server\.venv\Scripts\python.exe'),'port':8765},open('config.json','w'),indent=1)"
+rem (keeps settings added by hand, such as "picker": "browser")
+"server\.venv\Scripts\python.exe" -c "import json,os;p='config.json';c=json.load(open(p)) if os.path.isfile(p) else {};c.update(python=os.path.abspath(r'server\.venv\Scripts\python.exe'),port=8765);json.dump(c,open(p,'w'),indent=1)"
 if errorlevel 1 goto :fail
 
 rem ---- 4. quick self check of the alignment code --------------------------------------
@@ -103,8 +104,8 @@ if "!LEGACY!"=="1" (
 )
 if defined O3DBAD (
     echo.
-    echo WARNING: open3d does not load on this PC ^(see the error above^), so Pick In 3D View
-    echo and Merge will not work. Everything else does.
+    echo WARNING: open3d does not load on this PC ^(see the error above^), so Merge will not
+    echo work. Pick In 3D View opens in your web browser instead. Everything else works.
     echo   - Install the Microsoft Visual C++ Redistributable ^(x64^) and update your graphics
     echo     driver: https://aka.ms/vs/17/release/vc_redist.x64.exe
     echo   - Then run install.bat again. Still failing? Run diagnose.bat and send diagnose.txt.

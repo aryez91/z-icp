@@ -65,7 +65,9 @@ background (localhost only) and stops by itself a few seconds after ZBrush close
 No need to reinstall. In ZBrush press **Stop Server** and close ZBrush, then unzip the new
 version over your existing folder and let it replace the files. Your Python environment
 (`server\.venv`), `config.json` and `work\` are not in the zip, so they stay. Run `install.bat`
-again only when the release notes say the requirements changed.
+again only when the release notes say the requirements changed, or, for Z-ICP Legacy, when
+they say the Legacy ZScript changed: then run `install.bat`, load
+`legacy\build\ZIcpLegacy.txt` again in ZBrush, and rerun `copy_to_zbrush.bat` if you use it.
 
 ### Uninstall
 

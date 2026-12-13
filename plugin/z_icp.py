@@ -1242,7 +1242,8 @@ def build_ui() -> None:
            "size.")
     button("Pick In 3D View", "Open both scans side by side in their own window: Shift+click "
            "a spot on the Source (left), then the same spot on the Target (right), 3 or more "
-           "times, then close the window. Replaces the points picked so far.", on_pick_3d)
+           "times (or several on one, then the same ones on the other: same number = one pair), "
+           "then press Done. Replaces the points picked so far.", on_pick_3d)
     button("Pick Mode", "Switch to Move with the action line, used to pick landmark points.",
            on_pick_mode, 0.5)
     button("Draw Mode", "Leave Pick Mode: back to normal Draw mode for sculpting and masking "

@@ -562,8 +562,16 @@ def test_server_follows_zbrush(tmp):
 
 def test_picker():
     import picker
-    s, t, ns, nt = picker.pair_up([3, 12, 5, 15, 7], 10)  # S T S T S
+    s, t, ns, nt = picker.pair_up([(0, 3), (1, 2), (0, 5), (1, 5), (0, 7)])  # S T S T S
     check("picker: pairs in pick order, extra pick dropped", (s, t, ns, nt) == ([3, 5], [2, 5], 3, 2))
+    s, t, ns, nt = picker.pair_up([(0, 3), (0, 5), (0, 7), (1, 2), (1, 6), (1, 9)])  # S S S T T T
+    check("picker: all on one scan first, then the other", (s, t) == ([3, 5, 7], [2, 6, 9]))
+    check("picker: pair numbers count per scan",
+          picker.pair_numbers([(0,), (0,), (1,), (0,), (1,), (1,)]) == [0, 1, 0, 2, 1, 2])
+    page = open(os.path.join(ROOT, "server", "web_picker.html"), encoding="utf-8").read()
+    check("picker: browser view uses the same pair colors",
+          "[" + ", ".join(f'"{c}"' for c in picker.PAIR_COLORS) + "]" in " ".join(page.split()))
+    check("picker: icon file there", os.path.isfile(picker.ICON))
 
 
 def test_web_picker():

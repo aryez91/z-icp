@@ -20,12 +20,19 @@ def main(out_path):
         try:
             dist = md.version(name)
         except md.PackageNotFoundError:
-            dist = "NOT INSTALLED"
+            dist = None
         try:
             mod = importlib.import_module(name)
-            lines.append(f"{name}: installed {dist}, loads OK ({getattr(mod, '__file__', '')})")
+            lines.append(f"{name} {dist or '?'}: loads OK ({getattr(mod, '__file__', '')})")
+        except ModuleNotFoundError as e:
+            if dist is None and getattr(e, "name", "") == name:
+                lines.append(f"{name}: NOT INSTALLED in this Python. Run install.bat again and "
+                             "look for errors in its pip step.")
+                continue
+            lines.append(f"{name} {dist or '?'}: installed but FAILS TO LOAD:")
+            lines += ["    " + l for l in traceback.format_exc().rstrip().splitlines()]
         except BaseException:
-            lines.append(f"{name}: installed {dist}, FAILS TO LOAD:")
+            lines.append(f"{name} {dist or '?'}: installed but FAILS TO LOAD:")
             lines += ["    " + l for l in traceback.format_exc().rstrip().splitlines()]
     if os.name == "nt":
         lines.append("")

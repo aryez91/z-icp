@@ -30,8 +30,9 @@
   <div id="help"><b>Shift+click</b> a spot on the <b style="color:#ffb347">LEFT scan (Source)</b>, then the
     same spot on the <b>RIGHT scan (Target)</b>. Repeat 3+ times. <kbd>Shift</kbd>+right-click or
     <kbd>Ctrl+Z</kbd> undoes.<br>Drag: rotate &middot; right-drag: pan &middot; wheel: zoom at the cursor
-    &middot; double-click: centre there &middot; <kbd>R</kbd>: reset view &middot; <kbd>+</kbd>/<kbd>-</kbd>: point size</div>
+    &middot; double-click: centre there &middot; <kbd>R</kbd>: reset view &middot; <kbd>S</kbd>: shaded / points &middot; <kbd>+</kbd>/<kbd>-</kbd>: point size</div>
   <div id="status"></div>
+  <button id="view" title="Shaded surface or points (S)" style="display:none">Points</button>
   <button id="undo">Undo</button>
   <button id="done">Done</button>
 </div>
@@ -44,7 +45,7 @@ const cv = document.getElementById("c");
 const over = document.getElementById("over");
 const statusEl = document.getElementById("status");
 let gl, prog, mprog, pos, nrm, tris = null, NT = 0, NTS = 0, N = 0, NS = 0, picked = [], finished = false;
-let ptSize = 2, yaw = 0, pitch = 0, dist = 2, target = [0, 0, 0], home = null;
+let showSurf = true, ptSize = 2, yaw = 0, pitch = 0, dist = 2, target = [0, 0, 0], home = null;
 const FOV = 45 * Math.PI / 180;
 
 function fail(msg) { over.style.display = "flex"; over.textContent = msg; }
@@ -150,7 +151,7 @@ function draw() {
   gl.uniform3f(gl.getUniformLocation(prog, "cs"), 1.0, 0.55, 0.15);
   gl.uniform3f(gl.getUniformLocation(prog, "ct"), 0.72, 0.74, 0.78);
   gl.uniform1f(gl.getUniformLocation(prog, "hasN"), nrm ? 1 : 0);
-  if (tris) {  // shaded surfaces; a scan without faces is still drawn as points
+  if (tris && showSurf) {  // shaded surfaces; a scan without faces is still drawn as points
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, bufT);
     gl.drawElements(gl.TRIANGLES, tris.length, gl.UNSIGNED_INT, 0);
     if (NTS === 0) gl.drawArrays(gl.POINTS, 0, NS);
@@ -241,7 +242,7 @@ function pickSurface(cx, cy) {  // nearest triangle hit, then its corner nearest
   return F[bestF + w.indexOf(Math.max(...w))];
 }
 function pickAt(cx, cy) {
-  if (tris) { const i = pickSurface(cx, cy); if (i >= 0) return i; }
+  if (tris && showSurf) { const i = pickSurface(cx, cy); if (i >= 0) return i; }
   return pickPoint(cx, cy);
 }
 function pickPoint(cx, cy) {
@@ -328,10 +329,18 @@ window.addEventListener("keydown", e => {
   if (finished) return;
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") { picked.pop(); changed(); e.preventDefault(); }
   else if (e.key === "r" || e.key === "R") resetView();
+  else if ((e.key === "s" || e.key === "S") && tris) toggleView();
   else if (e.key === "+" || e.key === "=") { ptSize = Math.min(8, ptSize + 1); redraw(); }
   else if (e.key === "-" || e.key === "_") { ptSize = Math.max(1, ptSize - 1); redraw(); }
 });
 window.addEventListener("resize", redraw);
+const viewBtn = document.getElementById("view");
+function toggleView() {
+  showSurf = !showSurf;
+  viewBtn.textContent = showSurf ? "Points" : "Shaded";
+  redraw();
+}
+viewBtn.onclick = toggleView;
 document.getElementById("undo").onclick = () => { if (!finished) { picked.pop(); changed(); } };
 document.getElementById("done").onclick = async () => {
   if (finished) return;
@@ -356,6 +365,7 @@ setInterval(() => { if (!finished) fetch(api("/ping")).catch(() => {}); }, 5000)
     if (NT) tris = new Uint32Array(await (await fetch(api("/tris"))).arrayBuffer());
     setup();
     over.style.display = "none";
+    if (tris) viewBtn.style.display = "";  // only scans with faces can be shaded
     resetView(); updateStatus();
   } catch (err) {
     fail("The 3D view could not start: " + err.message);

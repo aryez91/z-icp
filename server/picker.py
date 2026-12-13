@@ -46,9 +46,10 @@ def pair_up(picked, n_src: int):
 
 
 def pick_pairs(src_pts, src_nrm, tgt_pts, tgt_nrm, view_signs=(1.0, -1.0, -1.0),
-               timeout=3600.0):
+               timeout=3600.0, src_faces=None, tgt_faces=None):
     """Shows both point sets side by side and returns the picked pairs as
-    (source points, target points, note) in the coordinates given."""
+    (source points, target points, note) in the coordinates given. With faces ((n, 3) or
+    (n, 4), -1 = no 4th corner) the browser view draws shaded surfaces instead of points."""
     src_pts, tgt_pts = np.asarray(src_pts, float), np.asarray(tgt_pts, float)
     fake = os.environ.get("ZICP_FAKE_PICKS", "")
     if fake and os.path.isfile(fake):  # tests: "click" the points nearest to the given ones
@@ -72,9 +73,14 @@ def pick_pairs(src_pts, src_nrm, tgt_pts, tgt_nrm, view_signs=(1.0, -1.0, -1.0),
             note = "(open3d cannot run on this PC, so the 3D view opened in your web browser.)"
     if res is None:
         import web_picker  # same folder
+        # surfaces where faces are known (small enough to draw), else points as in the window
+        si, s_f = web_picker.prepare(src_pts, src_faces, si)
+        ti, t_f = web_picker.prepare(tgt_pts, tgt_faces, ti)
+        s_n = np.asarray(src_nrm, float)[si] if src_nrm is not None else None
+        t_n = np.asarray(tgt_nrm, float)[ti] if tgt_nrm is not None else None
         try:
             picked, opened = web_picker.run(src_pts[si], s_n, tgt_pts[ti], t_n, view_signs,
-                                            TITLE, timeout)
+                                            TITLE, timeout, src_tris=s_f, tgt_tris=t_f)
         except web_picker.WebPickError as e:
             raise PickError(str(e))
         res = {"picked": picked, "opened": opened}

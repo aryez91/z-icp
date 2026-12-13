@@ -25,6 +25,7 @@ import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PAGE = os.path.join(HERE, "web_picker.html")
+MAX_TRIS = 2_000_000  # per scan; denser scans are shown as points (they look solid anyway)
 GONE_AFTER = 180.0   # no sign of the page for this long (tab closed, browser quit): finish
 FIRST_CONTACT = 120.0  # the browser has this long to load the page
 
@@ -49,6 +50,34 @@ def layout(src, tgt, signs):
     return np.vstack(out).astype("<f4")
 
 
+def triangles(faces):
+    """(n, 3) or (n, 4) faces, -1 = no 4th corner -> (m, 3) triangles, or None."""
+    if faces is None:
+        return None
+    f = np.asarray(faces, dtype=np.int64)
+    if f.ndim != 2 or f.shape[1] not in (3, 4) or not len(f):
+        return None
+    if f.shape[1] == 3:
+        return f
+    quad = f[:, 3] >= 0
+    return np.vstack((f[:, :3], f[quad][:, [0, 2, 3]]))
+
+
+def prepare(pts, faces, fallback_idx):
+    """What the browser shows of one scan: (vertex indices, triangles in those indices or
+    None). Shaded surfaces for scans up to MAX_TRIS triangles, where points would look sparse;
+    denser scans, or ones without usable faces: the point subsample given."""
+    tris = triangles(faces)
+    if tris is None or tris.max() >= len(pts) or tris.min() < 0:
+        return np.asarray(fallback_idx), None
+    if len(tris) > MAX_TRIS:  # dense scans already look solid as points, and stay light
+        return np.asarray(fallback_idx), None
+    used = np.unique(tris)  # vertices on no face would only be loose dots
+    remap = np.full(len(pts), -1, dtype=np.int64)
+    remap[used] = np.arange(len(used))
+    return used, remap[tris]
+
+
 def _normals(nrm, n, signs):
     """int8 unit normals in display axes, or None."""
     if nrm is None or len(nrm) != n:
@@ -60,8 +89,9 @@ def _normals(nrm, n, signs):
 
 
 class _Session:
-    def __init__(self, pos, nrm, n_src, title):
+    def __init__(self, pos, nrm, n_src, title, tris=None, n_src_tris=0):
         self.pos, self.nrm, self.n_src, self.title = pos, nrm, n_src, title
+        self.tris, self.n_src_tris = tris, n_src_tris
         self.token = secrets.token_urlsafe(16)
         self.picked: list[int] = []
         self.done = False
@@ -108,10 +138,14 @@ def _handler(s: _Session):
                     self._send(f.read(), "text/html; charset=utf-8")
             elif path == "/meta":
                 meta = {"n": int(len(s.pos)), "n_src": int(s.n_src), "title": s.title,
-                        "normals": s.nrm is not None, "picked": s.picked}
+                        "normals": s.nrm is not None, "picked": s.picked,
+                        "tris": 0 if s.tris is None else int(len(s.tris)),
+                        "src_tris": int(s.n_src_tris)}
                 self._send(json.dumps(meta).encode(), "application/json")
             elif path == "/pos":
                 self._send(s.pos.tobytes(), "application/octet-stream")
+            elif path == "/tris" and s.tris is not None:
+                self._send(s.tris.tobytes(), "application/octet-stream")
             elif path == "/nrm" and s.nrm is not None:
                 self._send(s.nrm.tobytes(), "application/octet-stream")
             elif path == "/ping":
@@ -139,15 +173,36 @@ def _handler(s: _Session):
     return H
 
 
+def _face_normals(pts, tris):
+    pts = np.asarray(pts, float)
+    t = np.asarray(tris, np.int64)
+    fn = np.cross(pts[t[:, 1]] - pts[t[:, 0]], pts[t[:, 2]] - pts[t[:, 0]])
+    n = np.zeros_like(pts)
+    for k in range(3):
+        np.add.at(n, t[:, k], fn)
+    return n
+
+
 def run(src, src_nrm, tgt, tgt_nrm, signs, title: str, timeout: float = 3600.0,
-        open_url=None) -> tuple[list[int], float]:
+        open_url=None, src_tris=None, tgt_tris=None) -> tuple[list[int], float]:
     """Shows the view in the browser; returns (picked display indices, time the page opened)."""
     signs = np.asarray(signs, float)
     pos = layout(src, tgt, signs)
     n_src = len(src)
     ns, nt = _normals(src_nrm, len(src), signs), _normals(tgt_nrm, len(tgt), signs)
+    if ns is None and src_tris is not None:  # light the surfaces even without given normals
+        ns = _normals(_face_normals(src, src_tris), len(src), signs)
+    if nt is None and tgt_tris is not None:
+        nt = _normals(_face_normals(tgt, tgt_tris), len(tgt), signs)
+    if (ns is None) != (nt is None):  # one scan without: flat grey-ish shading for it
+        ns = ns if ns is not None else np.zeros((len(src), 3), "i1")
+        nt = nt if nt is not None else np.zeros((len(tgt), 3), "i1")
     nrm = np.vstack([ns, nt]) if ns is not None and nt is not None else None
-    s = _Session(pos, nrm, n_src, title)
+    parts = [np.asarray(t, np.int64) for t in (src_tris,) if t is not None]
+    parts += [np.asarray(tgt_tris, np.int64) + n_src] if tgt_tris is not None else []
+    tris = np.vstack(parts).astype("<u4") if parts else None
+    n_src_tris = 0 if src_tris is None else len(src_tris)
+    s = _Session(pos, nrm, n_src, title, tris, n_src_tris)
     httpd = ThreadingHTTPServer(("127.0.0.1", 0), _handler(s))
     httpd.daemon_threads = True
     threading.Thread(target=httpd.serve_forever, daemon=True).start()

@@ -589,7 +589,7 @@ def test_web_picker():
             os.environ.pop("ZICP_PICKER", None)
         else:
             os.environ["ZICP_PICKER"] = old_env
-    check("web picker: page data served", seen.get("page") and seen.get("meta") == (1200, 500, False)
+    check("web picker: page data served", seen.get("page") and seen.get("meta") == (1200, 500, True)
           and seen.get("pos") == 3600, str(seen))
     check("web picker: wrong token refused", seen.get("token") is True)
     check("web picker: picks paired in order, extra dropped",
@@ -606,6 +606,21 @@ def test_web_picker():
         check("web picker: used by itself when open3d cannot load",
               len(sp) == 2 and "web browser" in note and picker.OPEN3D_BROKEN, note)
         picker.OPEN3D_BROKEN = ""
+    # surfaces: faces become triangles (quads split); dense meshes stay points
+    quads = np.array([[0, 1, 2, 3], [1, 4, 2, -1]])
+    check("web picker: quads split into triangles", web_picker.triangles(quads).tolist()
+          == [[0, 1, 2], [1, 4, 2], [0, 2, 3]])
+    g = np.stack(np.meshgrid(np.arange(300.0), np.arange(300.0)), -1).reshape(-1, 2)
+    grid = np.hstack((g, np.zeros((len(g), 1))))
+    ij = np.arange(90000).reshape(300, 300)[:-1, :-1].reshape(-1)
+    gq = np.stack([ij, ij + 1, ij + 301, ij + 300], 1)
+    old_max, web_picker.MAX_TRIS = web_picker.MAX_TRIS, 20000
+    used, t2 = web_picker.prepare(grid, gq, np.arange(7))
+    web_picker.MAX_TRIS = old_max
+    check("web picker: dense mesh shown as points", t2 is None and len(used) == 7)
+    used, t2 = web_picker.prepare(grid, gq[:10], np.arange(5))
+    check("web picker: small mesh kept whole", len(t2) == 20 and np.allclose(grid[used][t2[0]],
+          grid[gq[0, :3]]))
     lay = web_picker.layout(src, tgt, np.array([1.0, -1.0, -1.0]))
     check("web picker: scans side by side, Source left",
           lay[:500, 0].max() < lay[500:, 0].min())

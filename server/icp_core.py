@@ -730,7 +730,10 @@ def _run_pick(src, tgt, Vs, Vt, signs, sign_source, prog, t_start, timing=None) 
     try:
         ns, nt = _normals(src, Vs), _normals(tgt, Vt)
         timing["normals"] = round(time.time() - t0, 2)
-        sp, tp, note = picker.pick_pairs(Vs, ns, Vt, nt, view_signs=DEFAULT_SIGNS)
+        sf = src.faces() if hasattr(src, "faces") else None
+        tf = tgt.faces() if hasattr(tgt, "faces") else None
+        sp, tp, note = picker.pick_pairs(Vs, ns, Vt, nt, view_signs=DEFAULT_SIGNS,
+                                         src_faces=sf, tgt_faces=tf)
         if picker.LAST_OPENED:
             timing["window_open"] = round(picker.LAST_OPENED - t0, 2)
     except picker.PickError as e:

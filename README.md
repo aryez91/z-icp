@@ -152,7 +152,8 @@ Both scans must be SubTools of the same tool, in Edit mode, with nothing hidden.
      window and the pairs are stored. The window can open behind ZBrush; check the taskbar.
      On PCs where open3d cannot run (older CPUs without AVX, some virtual machines) the same
      view opens in your **web browser** instead: pick the same way, then press **Done** (or
-     close the tab). To always use the browser view, add `"picker": "browser"` to
+     close the tab). Scans up to 2 million triangles show as shaded surfaces there (clicks
+     land on the surface); denser ones as points, which look solid at that density. To always use the browser view, add `"picker": "browser"` to
      `config.json`.
    - **In ZBrush**: **Pick Mode** switches to Move with the action line (press `Y` if the
      Gizmo shows instead). For each landmark select the SubTool (Alt+click), click-drag a

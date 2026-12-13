@@ -1,4 +1,4 @@
-// Z-ICP Legacy - ICP Align for ZBrush 2021 to 2025 (ZScript).                          v1.3.3
+// Z-ICP Legacy - ICP Align for ZBrush 2021 to 2025 (ZScript).                          v1.3.4
 // Adds ZPlugin > Z-ICP Legacy. Same alignment as Z-ICP for ZBrush 2026+, through a small
 // Python helper (server\legacy_bridge.py) that this plugin starts by itself.
 //

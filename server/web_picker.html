@@ -43,7 +43,7 @@ const api = (p) => p + (p.includes("?") ? "&" : "?") + "t=" + encodeURIComponent
 const cv = document.getElementById("c");
 const over = document.getElementById("over");
 const statusEl = document.getElementById("status");
-let gl, prog, mprog, pos, nrm, N = 0, NS = 0, picked = [], finished = false;
+let gl, prog, mprog, pos, nrm, tris = null, NT = 0, NTS = 0, N = 0, NS = 0, picked = [], finished = false;
 let ptSize = 2, yaw = 0, pitch = 0, dist = 2, target = [0, 0, 0], home = null;
 const FOV = 45 * Math.PI / 180;
 
@@ -78,7 +78,8 @@ const VS = `attribute vec3 p; attribute vec3 n; uniform mat4 M; uniform mat3 R; 
   void main() { gl_Position = M * vec4(p, 1.0); gl_PointSize = sz;
     vec3 base = (ns > 0.5) ? cs : ct;
     float l = 1.0;
-    if (hasN > 0.5) { vec3 nc = R * (n / 127.0); l = 0.3 + 0.7 * abs(nc.z); }
+    if (hasN > 0.5 && dot(n, n) > 100.0) {
+      vec3 nc = normalize(R * n); l = 0.18 + 0.82 * abs(dot(nc, normalize(vec3(0.35, 0.45, 1.0)))); }
     col = base * l; }`;
 const VS_IDX = VS.replace("uniform float ns;", "attribute float side; float ns;")
                  .replace("void main() {", "void main() { ns = side;");
@@ -98,7 +99,7 @@ function compile(vs, fs) {
   return pr;
 }
 
-let bufP, bufN, bufSide, bufM, bufMC;
+let bufP, bufN, bufSide, bufM, bufMC, bufT;
 function setup() {
   gl = cv.getContext("webgl", { antialias: false });
   if (!gl) throw new Error("This browser cannot show 3D (WebGL is off or unsupported).");
@@ -110,6 +111,11 @@ function setup() {
   bufN = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, bufN);
   gl.bufferData(gl.ARRAY_BUFFER, nrm || new Int8Array(N * 3), gl.STATIC_DRAW);
   bufM = gl.createBuffer(); bufMC = gl.createBuffer();
+  if (tris && !gl.getExtension("OES_element_index_uint")) tris = null;  // very old GPU: points
+  if (tris) {
+    bufT = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, bufT);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, tris, gl.STATIC_DRAW);
+  }
   gl.clearColor(0.16, 0.16, 0.17, 1);
 }
 
@@ -144,7 +150,12 @@ function draw() {
   gl.uniform3f(gl.getUniformLocation(prog, "cs"), 1.0, 0.55, 0.15);
   gl.uniform3f(gl.getUniformLocation(prog, "ct"), 0.72, 0.74, 0.78);
   gl.uniform1f(gl.getUniformLocation(prog, "hasN"), nrm ? 1 : 0);
-  gl.drawArrays(gl.POINTS, 0, N);
+  if (tris) {  // shaded surfaces; a scan without faces is still drawn as points
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, bufT);
+    gl.drawElements(gl.TRIANGLES, tris.length, gl.UNSIGNED_INT, 0);
+    if (NTS === 0) gl.drawArrays(gl.POINTS, 0, NS);
+    if (NT - NTS === 0) gl.drawArrays(gl.POINTS, NS, N - NS);
+  } else gl.drawArrays(gl.POINTS, 0, N);
   // picks: always on top
   if (picked.length) {
     const mp = new Float32Array(picked.length * 3), mc = new Float32Array(picked.length * 3);
@@ -196,8 +207,44 @@ function send(extra) {
 }
 function changed() { updateStatus(); redraw(); send(); }
 
-// ---------- picking: nearest front-most point under the cursor ----------
+// ---------- picking: the surface under the cursor, else the nearest front-most point ----------
+function rayAt(cx, cy) {
+  const R = rotM(), th = Math.tan(FOV / 2), a = cv.clientWidth / cv.clientHeight;
+  const x = (cx / cv.clientWidth) * 2 - 1, y = 1 - (cy / cv.clientHeight) * 2;
+  const dc = [x * th * a, y * th, -1], cc = [0, 0, dist];
+  const tw = v => [R[0]*v[0] + R[3]*v[1] + R[6]*v[2], R[1]*v[0] + R[4]*v[1] + R[7]*v[2],
+                   R[2]*v[0] + R[5]*v[1] + R[8]*v[2]];  // R^T v
+  const o = tw(cc), d = tw(dc);
+  return { o: [o[0] + target[0], o[1] + target[1], o[2] + target[2]], d };
+}
+function pickSurface(cx, cy) {  // nearest triangle hit, then its corner nearest to the hit
+  const { o, d } = rayAt(cx, cy);
+  let bestT = Infinity, bestF = -1, bu = 0, bv = 0;
+  const P = pos, F = tris;
+  for (let f = 0; f < F.length; f += 3) {
+    const i0 = F[f] * 3, i1 = F[f+1] * 3, i2 = F[f+2] * 3;
+    const ax = P[i0], ay = P[i0+1], az = P[i0+2];
+    const e1x = P[i1] - ax, e1y = P[i1+1] - ay, e1z = P[i1+2] - az;
+    const e2x = P[i2] - ax, e2y = P[i2+1] - ay, e2z = P[i2+2] - az;
+    const px = d[1]*e2z - d[2]*e2y, py = d[2]*e2x - d[0]*e2z, pz = d[0]*e2y - d[1]*e2x;
+    const det = e1x*px + e1y*py + e1z*pz;
+    if (det > -1e-12 && det < 1e-12) continue;
+    const inv = 1 / det, tx = o[0] - ax, ty = o[1] - ay, tz = o[2] - az;
+    const u = (tx*px + ty*py + tz*pz) * inv; if (u < 0 || u > 1) continue;
+    const qx = ty*e1z - tz*e1y, qy = tz*e1x - tx*e1z, qz = tx*e1y - ty*e1x;
+    const v = (d[0]*qx + d[1]*qy + d[2]*qz) * inv; if (v < 0 || u + v > 1) continue;
+    const t = (e2x*qx + e2y*qy + e2z*qz) * inv;
+    if (t > 0 && t < bestT) { bestT = t; bestF = f; bu = u; bv = v; }
+  }
+  if (bestF < 0) return -1;
+  const w = [1 - bu - bv, bu, bv];
+  return F[bestF + w.indexOf(Math.max(...w))];
+}
 function pickAt(cx, cy) {
+  if (tris) { const i = pickSurface(cx, cy); if (i >= 0) return i; }
+  return pickPoint(cx, cy);
+}
+function pickPoint(cx, cy) {
   const { M } = mvp();
   const dpr = window.devicePixelRatio || 1, w = cv.clientWidth, h = cv.clientHeight;
   const rad = 8, rad2 = rad * rad;
@@ -302,9 +349,11 @@ setInterval(() => { if (!finished) fetch(api("/ping")).catch(() => {}); }, 5000)
 (async () => {
   try {
     const meta = await (await fetch(api("/meta"))).json();
-    N = meta.n; NS = meta.n_src; picked = meta.picked || [];
+    N = meta.n; NS = meta.n_src; NT = meta.tris || 0; NTS = meta.src_tris || 0;
+    picked = meta.picked || [];
     pos = new Float32Array(await (await fetch(api("/pos"))).arrayBuffer());
     if (meta.normals) nrm = new Int8Array(await (await fetch(api("/nrm"))).arrayBuffer());
+    if (NT) tris = new Uint32Array(await (await fetch(api("/tris"))).arrayBuffer());
     setup();
     over.style.display = "none";
     resetView(); updateStatus();

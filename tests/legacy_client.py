@@ -103,7 +103,10 @@ class Client:
         return int(s[2]), (p1, p2), msg, s
 
     def show(self, status, msg):
-        if status == 1 or msg:
+        """zShow: errors and normal messages are dialogs; "~..." is a note-bar line."""
+        if status != 1 and msg.startswith("~"):
+            self.notes.append(msg[1:])
+        elif status == 1 or msg:
             self.messages.append(msg)
 
     # -- the buttons -----------------------------------------------------------------------
@@ -198,8 +201,7 @@ class Client:
                     st2, q1, _, m2, s2 = self.send()
                     if st2 == lb.S_IMPORT:
                         self._import(q1, s2)
-                    if m2:
-                        self.messages.append(m2)
+                    self.show(st2, m2)
                     msg, status = msg_a, lb.S_IMPORT
         zbc.select_subtool(back)
         if status != lb.S_RETRY:

@@ -35,13 +35,33 @@ import traceback
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
-VERSION = "1.3.3"
+VERSION = "1.3.4"
 MAGIC_REQ, MAGIC_REPLY, PROTOCOL = 7001.0, 7002.0, 1.0
 REQ_SLOTS, REPLY_SLOTS = 48, 20
 INT_REQ = {4, 43, 44}          # request slots holding int32 SubTool ids
 INT_REPLY = {3, 4}             # reply slots holding int32 SubTool ids
 MSG_MAX = 250                  # ZScript strings hold 255 characters
 LEGACY_IDLE_HOURS = 6.0
+QUIET = "~"  # a message starting with this goes to ZBrush's note bar instead of a dialog
+
+
+CONFIG_PATH = ""  # <Z-ICP>\config.json, next to the work folder (set by serve())
+
+
+def verbose() -> bool:
+    """"verbose": true in config.json: every result in a dialog, with timings (for testing).
+    Off by default: routine successes are one line in the note bar; errors and warnings
+    still pop up."""
+    try:
+        with open(CONFIG_PATH, encoding="utf-8") as f:
+            return bool(json.load(f).get("verbose"))
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
+OUT_OF_MEMORY = ("Out of memory: these scans are too large for the free memory on this PC. "
+                 "Close other programs (or restart ZBrush) and try again, or use a lower "
+                 "subdivision level or a decimated copy of the larger scan.")
 MAX_UNDO = 5
 
 # actions (request slot 3)
@@ -293,6 +313,9 @@ class Bridge:
         except UserError as e:
             self.log("user error:", e)
             self.reply(S_ERROR, str(e))
+        except MemoryError:
+            self.log(traceback.format_exc())
+            self.reply(S_ERROR, OUT_OF_MEMORY)
         except Exception as e:
             self.log(traceback.format_exc())
             self.reply(S_ERROR, f"Unexpected error: {type(e).__name__}: {e}\n"
@@ -568,11 +591,13 @@ class Bridge:
             st["src_points"], st["tgt_points"] = sp, tp
             self.save()
             more = "\nAt least 3 are needed: press Pick In 3D View again." if len(sp) < 3 else ""
+            n_txt = f"{len(sp)} point pair{'s' if len(sp) != 1 else ''} picked."
+            if not (note or more or verbose()):
+                return self.reply(S_DONE, QUIET + n_txt)
             tm = result.get("timing") or {}
             when = (f"\n(ZBrush export {export_s:.1f} s, reading {tm.get('read_source', 0) + tm.get('read_target', 0):.1f} s, "
                     f"window open after {tm.get('window_open', 0):.1f} s more)" if tm.get("window_open") else "")
-            return self.reply(S_DONE, f"{len(sp)} point pair{'s' if len(sp) != 1 else ''} picked."
-                              + note + more + when)
+            return self.reply(S_DONE, n_txt + note + more + (when if verbose() else ""))
 
         # the untouched export becomes the undo step, named after the SubTool
         stamp = time.strftime("%Y%m%d_%H%M%S") + f"_{int(time.time() * 1000) % 1000:03d}"
@@ -649,7 +674,8 @@ class Bridge:
             st["trash"].append(t["output_alt"])
             st["goz"] = {"ok": True, "sign_rel": t.get("sign_rel") or [1, 1, 1]}
             self.save()
-            return self.reply(S_DONE, "Binary export checked against OBJ: OK. Later runs will be faster.")
+            return self.reply(S_DONE, ("" if verbose() else QUIET) +
+                              "Binary export checked against OBJ: OK. Later runs will be faster.")
         self.log("binary export disabled:", why)
         st["goz"] = {"ok": False, "sign_rel": [1, 1, 1], "reason": why}
         st["trash"].append(t["output_alt"])  # imported now, removed on the next request
@@ -698,6 +724,17 @@ class Bridge:
         read = float(tm.get("read_source", 0)) + float(tm.get("read_target", 0)) + float(tm.get("write", 0))
         lines.append(f"Time: ZBrush export {export_s:.1f} s{' (Target reused)' if target_reused else ''}, "
                      f"helper {seconds:.1f} s (files {read:.1f} s)")
+        if not warn and not verbose():  # routine success: one line for the note bar
+            short = [lines[0].split(" Wrong way?")[0].rstrip(".")] if (mode == "auto" or candidate is not None) and auto else []
+            if lm:
+                short.append(f"{lm['pairs']} pairs RMS {lm['rms'] * u:.3g}")
+            if ic:
+                short.append(f"ICP RMS {ic['rms_before'] * u:.3g} -> {ic['rms_after'] * u:.3g}")
+            if sc_total is not None:
+                short.append(f"scale {(sc_total - 1) * 100:+.2f}%")
+            hint = "  Wrong way? Next Candidate." if auto and len(auto["candidates"]) > 1 and \
+                (mode == "auto" or candidate is not None) else ""
+            return QUIET + "Aligned. " + ", ".join(short) + f".  {seconds + export_s:.1f} s." + hint
         full = "\n".join(lines + warn)
         if len(full) > MSG_MAX:  # keep the warnings, drop detail lines from the end
             while lines and len("\n".join(lines + warn)) > MSG_MAX:
@@ -745,7 +782,8 @@ class Bridge:
             st["tgt_points"] = step.get("src_points", [])
         st.setdefault("trash", []).append(step["file"])
         self.save()
-        self.reply(S_IMPORT, "SubTool restored to its position before the last alignment.",
+        self.reply(S_IMPORT, ("" if verbose() else QUIET) +
+                   "SubTool restored to its position before the last alignment.",
                    step["file"], "", step["subtool_id"])
 
 
@@ -770,6 +808,8 @@ def _lock(path: str):
 
 
 def serve(workdir: str, once: bool = False, idle_hours: float = LEGACY_IDLE_HOURS) -> int:
+    global CONFIG_PATH
+    CONFIG_PATH = os.path.join(os.path.dirname(os.path.abspath(workdir)), "config.json")
     b = Bridge(workdir)
     lock = _lock(b.p("helper.lock"))
     if lock is None:

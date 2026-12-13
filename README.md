@@ -152,7 +152,9 @@ Both scans must be SubTools of the same tool, in Edit mode, with nothing hidden.
      window and the pairs are stored. The window can open behind ZBrush; check the taskbar.
      On PCs where open3d cannot run (older CPUs without AVX, some virtual machines) the same
      view opens in your **web browser** instead: pick the same way, then press **Done** (or
-     close the tab). To always use the browser view, add `"picker": "browser"` to
+     close the tab). Scans up to 1 million triangles show as shaded surfaces there (clicks
+     land on the surface), denser ones as points, which look solid at that density. `S` or the
+     Shaded/Points button switches; a dense scan is loaded as a surface only when you ask. To always use the browser view, add `"picker": "browser"` to
      `config.json`.
    - **In ZBrush**: **Pick Mode** switches to Move with the action line (press `Y` if the
      Gizmo shows instead). For each landmark select the SubTool (Alt+click), click-drag a
@@ -271,6 +273,10 @@ in (exports and backups; safe to delete when you are done).
   or the SubTool was not the active one when the point was added.
 - **Mesh jumps or rescales after import**: **Restore Source**, then run **Self Test**.
 - SubTools with subdivision levels are aligned at the current level; use the highest.
+- **Where did the result go?** A successful pick or alignment is a one-line summary in
+  ZBrush's note bar at the top (pairs, RMS, time); only errors and warnings open a dialog.
+  For testing, add `"verbose": true` to `config.json` (next to `install.bat`): every result
+  then opens a dialog with the full report and timings. It is read each time, no restart needed.
 - Port 8765 is taken by another program: change `port` in `config.json` (and in `start_server.bat` if you use it). `install.bat` resets it to 8765.
 
 ## Running the tests

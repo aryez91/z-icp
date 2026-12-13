@@ -33,7 +33,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import icp_core  # noqa: E402
 
-VERSION = "1.3.3"
+VERSION = "1.3.4"
 JOBS: dict[str, dict] = {}
 JOBS_LOCK = threading.Lock()
 WORK_LOCK = threading.Lock()  # one alignment at a time
@@ -90,6 +90,9 @@ def _run_job_inner(job_id, job, state, progress) -> None:
         except icp_core.AlignError as e:
             state.update(state="error", error=str(e), code=getattr(e, "code", ""))
             log(f"job {job_id}: {e}")
+        except MemoryError:
+            state.update(state="error", error=icp_core.OUT_OF_MEMORY)
+            log(f"job {job_id}: out of memory\n{traceback.format_exc()}")
         except Exception as e:  # unexpected: give the plugin the details
             state.update(state="error", error=f"{type(e).__name__}: {e}",
                          traceback=traceback.format_exc())

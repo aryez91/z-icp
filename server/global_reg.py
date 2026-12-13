@@ -20,26 +20,34 @@ BINS = 11
 # --------------------------------------------------------------------------------------
 # point clouds
 # --------------------------------------------------------------------------------------
-def vertex_normals(verts: np.ndarray, faces: np.ndarray) -> np.ndarray:
-    """Area-weighted vertex normals from triangle/quad faces (n x 3 or n x 4, -1 = none)."""
-    f = np.asarray(faces).astype(np.int64)
-    if f.shape[1] == 3:
-        f = np.hstack((f, np.full((len(f), 1), -1, dtype=np.int64)))
-    tri = f[:, 3] < 0
-    a, b, c = verts[f[:, 0]], verts[f[:, 1]], verts[f[:, 2]]
-    fn = np.cross(b - a, c - a)
-    quad = ~tri
-    if quad.any():  # second triangle of each quad
-        d = verts[f[quad, 3]]
-        fn[quad] += np.cross(c[quad] - a[quad], d - a[quad])
-    n = np.zeros_like(verts)
-    for k in range(4):
-        idx = f[:, k]
-        ok = idx >= 0
-        for ax in range(3):
-            n[:, ax] += np.bincount(idx[ok], weights=fn[ok, ax], minlength=len(verts))
+def vertex_normals(verts: np.ndarray, faces: np.ndarray, chunk: int = 1_000_000) -> np.ndarray:
+    """Area-weighted vertex normals from triangle/quad faces (n x 3 or n x 4, -1 = none).
+    Works through the faces in chunks in float32, so a scan with tens of millions of faces
+    needs little memory beyond the result."""
+    f = np.asarray(faces)
+    nv = len(verts)
+    n = np.zeros((nv, 3), dtype=np.float64)
+    for at in range(0, len(f), chunk):
+        fc = f[at:at + chunk]
+        a = verts[fc[:, 0]].astype(np.float32)
+        ea = verts[fc[:, 1]].astype(np.float32) - a
+        eb = verts[fc[:, 2]].astype(np.float32)
+        eb -= a
+        fn = np.cross(ea, eb)
+        del ea
+        if fc.shape[1] == 4:
+            quad = fc[:, 3] >= 0
+            if quad.any():  # second triangle of each quad
+                fn[quad] += np.cross(eb[quad], verts[fc[quad, 3]].astype(np.float32) - a[quad])
+        del a, eb
+        for k in range(fc.shape[1]):
+            idx = fc[:, k]
+            ok = idx >= 0
+            for ax in range(3):
+                n[:, ax] += np.bincount(idx[ok], weights=fn[ok, ax], minlength=nv)
     ln = np.linalg.norm(n, axis=1, keepdims=True)
-    return n / np.maximum(ln, 1e-30)
+    n /= np.maximum(ln, 1e-30)
+    return n
 
 
 def pca_normals(pts: np.ndarray, k: int = 16) -> np.ndarray:

@@ -130,7 +130,7 @@ class ObjFile:
         if not rows:
             return None
         rows = [re.sub(rb"/\S*", b"", r).split() for r in rows]
-        out = np.full((len(rows), 4), -1, dtype=np.int64)
+        out = np.full((len(rows), 4), -1, dtype=np.int32)
         by_len: dict = {}
         for i, r in enumerate(rows):
             by_len.setdefault(len(r), []).append(i)
@@ -232,9 +232,9 @@ class GozFile:
         if self._faces_at is None:
             return None
         at, fc = self._faces_at
-        f = np.frombuffer(self.data, dtype="<u4", count=fc * 4, offset=at).reshape(-1, 4)
-        f = f.astype(np.int64)
-        f[f == 0xFFFFFFFF] = -1
+        # read as int32 straight from the file data, no copy: 0xFFFFFFFF ("no 4th corner")
+        # reads as -1 (a scan has far fewer than 2**31 vertices)
+        f = np.frombuffer(self.data, dtype="<i4", count=fc * 4, offset=at).reshape(-1, 4)
         if f[:, :3].min() < 0 or f.max() >= self.count:
             return None
         return f
@@ -721,6 +721,11 @@ def run_merge(job: dict, progress=None) -> dict:
     }
 
 
+OUT_OF_MEMORY = ("Out of memory: these scans are too large for the free memory on this PC. "
+                 "Close other programs (or restart ZBrush) and try again, or use a lower "
+                 "subdivision level or a decimated copy of the larger scan.")
+
+
 def _run_pick(src, tgt, Vs, Vt, signs, sign_source, prog, t_start, timing=None) -> dict:
     """Opens the 3D window to pick point pairs; returns them in ZBrush's internal space."""
     import picker  # noqa: E402  (same folder; only needed here)
@@ -730,7 +735,10 @@ def _run_pick(src, tgt, Vs, Vt, signs, sign_source, prog, t_start, timing=None) 
     try:
         ns, nt = _normals(src, Vs), _normals(tgt, Vt)
         timing["normals"] = round(time.time() - t0, 2)
-        sp, tp, note = picker.pick_pairs(Vs, ns, Vt, nt, view_signs=DEFAULT_SIGNS)
+        sf = src.faces() if hasattr(src, "faces") else None
+        tf = tgt.faces() if hasattr(tgt, "faces") else None
+        sp, tp, note = picker.pick_pairs(Vs, ns, Vt, nt, view_signs=DEFAULT_SIGNS,
+                                         src_faces=sf, tgt_faces=tf)
         if picker.LAST_OPENED:
             timing["window_open"] = round(picker.LAST_OPENED - t0, 2)
     except picker.PickError as e:

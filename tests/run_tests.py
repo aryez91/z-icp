@@ -564,6 +564,15 @@ def test_legacy(tmp):
     out = make_plugin.build(proj, os.path.join(tmp, "zsbuild"))
     zs = open(out, encoding="utf-8").read()
     check("legacy: plugin paths filled in", "@@" not in zs and os.path.join(proj, "work", "legacy") in zs)
+    check("legacy: template is not a .txt (ZScript > Load must not list it)",
+          not any(f.lower().endswith(".txt") for f in os.listdir(os.path.join(ROOT, "legacy"))))
+    check("legacy: ZScript stops when loaded unfilled or moved",
+          "[StrFind, #zTxt, #zLegacy] > -1" in zs and "[FileExists, #zHelper] == 0" in zs)
+    os.makedirs(os.path.join(proj, "legacy"))
+    stale = os.path.join(proj, "legacy", "ZIcpLegacy.template.txt")
+    open(stale, "w").close()
+    make_plugin.build(proj, os.path.join(tmp, "zsbuild"))
+    check("legacy: old template .txt removed on install", not os.path.exists(stale))
     code = re.sub(r'"[^"\n]*"', '""', zs)
     code = re.sub(r"//[^\n]*", "", code)
     depth = 0

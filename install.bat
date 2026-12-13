@@ -75,8 +75,11 @@ echo.
 echo Done.
 echo   ZBrush 2026 and newer: restart ZBrush. The tools are under ZPlugin ^> Z-ICP.
 if "!LEGACY!"=="1" (
-    echo   ZBrush 2021 to 2025: in ZBrush use ZScript ^> Load on legacy\build\ZIcpLegacy.txt,
-    echo     then run legacy\copy_to_zbrush.bat so it loads at every start.
+    echo   ZBrush 2021 to 2025: in ZBrush use ZScript ^> Load and open this file
+    echo     ^(you can paste the whole line into the file name box^):
+    echo       !ROOT!\legacy\build\ZIcpLegacy.txt
+    echo     Then run legacy\copy_to_zbrush.bat so it loads at every start.
+    echo     Do not load any other .txt file from the Z-ICP folder.
 ) else (
     echo   ZBrush 2021 to 2025: the Legacy script could not be written, see above.
 )

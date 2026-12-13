@@ -95,6 +95,8 @@ Install (needs the same Python as above):
 
 1. Unpack Z-ICP somewhere permanent (not `Program Files`) and run **`install.bat`**.
 2. In ZBrush: **ZScript > Load** > `legacy\build\ZIcpLegacy.txt` (this also compiles it).
+   `install.bat` prints this file's full path at the end; you can paste it into the file name
+   box. It must be the one in the `build` folder: that is the copy with your folder filled in.
 3. Run **`legacy\copy_to_zbrush.bat`** so it loads at every start, then restart ZBrush. It lists
    the ZBrush versions it finds; pick one, several or all.
 
@@ -105,6 +107,9 @@ except **Merge**. Good to know:
 
 - If the plugin says the helper did not start, run `legacy\start_helper.bat` and press the
   button again.
+- **"Unable to Save File ... @@LEGACY_DIR@@"** (1.3.2 and older): ZBrush loaded the template
+  `legacy\ZIcpLegacy.template.txt` instead of the plugin. Load `legacy\build\ZIcpLegacy.txt`
+  and restart ZBrush. 1.3.3 and newer remove the template from that list and warn instead.
 - Full result reports are in `work\legacy\report.txt`, the log in `work\legacy\helper.log`.
 
 ## Ignore noisy or bad areas: masking
@@ -222,7 +227,7 @@ server\global_reg.py     Auto Align (FPFH + RANSAC global registration)
 server\merge.py          Merge (screened Poisson reconstruction, open3d)
 server\picker.py         Pick In 3D View window (open3d)
 server\legacy_bridge.py  helper for Z-ICP Legacy (ZBrush 2021 to 2025)
-legacy\                  Z-ICP Legacy: ZScript plugin template, start/copy scripts
+legacy\                  Z-ICP Legacy: ZScript template (build\ = the plugin to load), start/copy scripts
 tests\run_tests.py       maths tests + plugin end to end against a fake ZBrush module
 install.bat              one-time setup for all versions; run again after updating
 enable_autoload.bat      load the plugin at ZBrush startup

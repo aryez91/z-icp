@@ -196,6 +196,10 @@ function updateStatus() {
   const s = picked.filter(p => p[0] === 0).length, t = picked.length - s;
   statusEl.textContent = `Source ${s} · Target ${t}` + (Math.min(s, t) >= 3 ? "  ✓" : "");
 }
+function unflash() {
+  clearTimeout(flashTimer); flashing = false;
+  statusEl.style.whiteSpace = ""; statusEl.style.maxWidth = ""; updateStatus();
+}
 function flash(msg) {  // a short note in the status area
   flashing = true;
   statusEl.textContent = msg; statusEl.style.whiteSpace = "normal"; statusEl.style.maxWidth = "440px";
@@ -307,6 +311,7 @@ async function toggleView() {
     return;
   }
   const toMesh = sh.some(sc => sc.mode === "points");
+  unflash();  // the "shown as points" note no longer applies
   busy = true;
   try {
     for (const sc of sh) {

@@ -721,6 +721,11 @@ def run_merge(job: dict, progress=None) -> dict:
     }
 
 
+OUT_OF_MEMORY = ("Out of memory: these scans are too large for the free memory on this PC. "
+                 "Close other programs (or restart ZBrush) and try again, or use a lower "
+                 "subdivision level or a decimated copy of the larger scan.")
+
+
 def _run_pick(src, tgt, Vs, Vt, signs, sign_source, prog, t_start, timing=None) -> dict:
     """Opens the 3D window to pick point pairs; returns them in ZBrush's internal space."""
     import picker  # noqa: E402  (same folder; only needed here)

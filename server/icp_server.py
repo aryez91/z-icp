@@ -90,6 +90,9 @@ def _run_job_inner(job_id, job, state, progress) -> None:
         except icp_core.AlignError as e:
             state.update(state="error", error=str(e), code=getattr(e, "code", ""))
             log(f"job {job_id}: {e}")
+        except MemoryError:
+            state.update(state="error", error=icp_core.OUT_OF_MEMORY)
+            log(f"job {job_id}: out of memory\n{traceback.format_exc()}")
         except Exception as e:  # unexpected: give the plugin the details
             state.update(state="error", error=f"{type(e).__name__}: {e}",
                          traceback=traceback.format_exc())

@@ -42,6 +42,9 @@ INT_REQ = {4, 43, 44}          # request slots holding int32 SubTool ids
 INT_REPLY = {3, 4}             # reply slots holding int32 SubTool ids
 MSG_MAX = 250                  # ZScript strings hold 255 characters
 LEGACY_IDLE_HOURS = 6.0
+OUT_OF_MEMORY = ("Out of memory: these scans are too large for the free memory on this PC. "
+                 "Close other programs (or restart ZBrush) and try again, or use a lower "
+                 "subdivision level or a decimated copy of the larger scan.")
 MAX_UNDO = 5
 
 # actions (request slot 3)
@@ -293,6 +296,9 @@ class Bridge:
         except UserError as e:
             self.log("user error:", e)
             self.reply(S_ERROR, str(e))
+        except MemoryError:
+            self.log(traceback.format_exc())
+            self.reply(S_ERROR, OUT_OF_MEMORY)
         except Exception as e:
             self.log(traceback.format_exc())
             self.reply(S_ERROR, f"Unexpected error: {type(e).__name__}: {e}\n"

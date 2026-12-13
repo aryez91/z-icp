@@ -139,6 +139,9 @@ exit /b
 set "P=%~1"
 if not exist "!P!\" mkdir "!P!" 2>nul
 copy /y "%ZSC%" "!P!\ZIcpLegacy.zsc" >nul 2>&1 || goto :copyfail
+rem ZBrush 2025 can build a .zsc that only runs with its .txt beside it, under the same name
+rem (ZBrush loads only .zsc files from ZPlugs64, so the .txt does nothing anywhere else)
+copy /y "%~dp0build\ZIcpLegacy.txt" "!P!\ZIcpLegacy.txt" >nul 2>&1
 echo Installed into !P!
 set "FOUND=1"
 exit /b

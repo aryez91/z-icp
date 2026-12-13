@@ -70,7 +70,8 @@ again only when the release notes say the requirements changed.
 ### Uninstall
 
 Run `disable_autoload.bat` (it removes only the Z-ICP folder from `ZBRUSH_PLUGIN_PATH`),
-then delete the folder.
+then delete the folder. Z-ICP Legacy: also delete `ZIcpLegacy.zsc` and `ZIcpLegacy.txt` from
+the `ZPlugs64` folders `copy_to_zbrush.bat` copied them to.
 
 ## Quick start
 

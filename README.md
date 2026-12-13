@@ -70,7 +70,8 @@ again only when the release notes say the requirements changed.
 ### Uninstall
 
 Run `disable_autoload.bat` (it removes only the Z-ICP folder from `ZBRUSH_PLUGIN_PATH`),
-then delete the folder.
+then delete the folder. Z-ICP Legacy: also delete `ZIcpLegacy.zsc` and `ZIcpLegacy.txt` from
+the `ZPlugs64` folders `copy_to_zbrush.bat` copied them to.
 
 ## Quick start
 
@@ -95,6 +96,8 @@ Install (needs the same Python as above):
 
 1. Unpack Z-ICP somewhere permanent (not `Program Files`) and run **`install.bat`**.
 2. In ZBrush: **ZScript > Load** > `legacy\build\ZIcpLegacy.txt` (this also compiles it).
+   `install.bat` prints this file's full path at the end; you can paste it into the file name
+   box. It must be the one in the `build` folder: that is the copy with your folder filled in.
 3. Run **`legacy\copy_to_zbrush.bat`** so it loads at every start, then restart ZBrush. It lists
    the ZBrush versions it finds; pick one, several or all.
 
@@ -105,6 +108,17 @@ except **Merge**. Good to know:
 
 - If the plugin says the helper did not start, run `legacy\start_helper.bat` and press the
   button again.
+- **Something does not load?** Double-click `diagnose.bat`: it opens `diagnose.txt`, which shows
+  whether numpy, scipy and open3d load, and the exact error if not. Send it with a report.
+- **"The 3D view could not open: open3d ..."**: the message names the Python in use. If it is
+  not `server\.venv` in your Z-ICP folder, an old helper was still running: close ZBrush, run
+  `install.bat` (it stops old helpers), start ZBrush. If it mentions a DLL, install the
+  [Visual C++ Redistributable (x64)](https://aka.ms/vs/17/release/vc_redist.x64.exe).
+  If open3d cannot run on the PC at all (for example a Xeon 5500/5600 without AVX), Pick In
+  3D View opens in the web browser by itself; only Merge needs open3d.
+- **"Unable to Save File ... @@LEGACY_DIR@@"** (1.3.2 and older): ZBrush loaded the template
+  `legacy\ZIcpLegacy.template.txt` instead of the plugin. Load `legacy\build\ZIcpLegacy.txt`
+  and restart ZBrush. 1.3.3 and newer remove the template from that list and warn instead.
 - Full result reports are in `work\legacy\report.txt`, the log in `work\legacy\helper.log`.
 
 ## Ignore noisy or bad areas: masking
@@ -136,6 +150,10 @@ Both scans must be SubTools of the same tool, in Edit mode, with nothing hidden.
      real scale). Shift+click a spot on the Source, then the
      same spot on the Target, and repeat. Shift+right-click removes the last pick. Close the
      window and the pairs are stored. The window can open behind ZBrush; check the taskbar.
+     On PCs where open3d cannot run (older CPUs without AVX, some virtual machines) the same
+     view opens in your **web browser** instead: pick the same way, then press **Done** (or
+     close the tab). To always use the browser view, add `"picker": "browser"` to
+     `config.json`.
    - **In ZBrush**: **Pick Mode** switches to Move with the action line (press `Y` if the
      Gizmo shows instead). For each landmark select the SubTool (Alt+click), click-drag a
      short action line that *starts* on the landmark, and press **Add Point**. The point is
@@ -221,14 +239,16 @@ server\icp_core.py       alignment maths, GoZ/OBJ reading and vertex rewrite
 server\global_reg.py     Auto Align (FPFH + RANSAC global registration)
 server\merge.py          Merge (screened Poisson reconstruction, open3d)
 server\picker.py         Pick In 3D View window (open3d)
+server\web_picker.*      Pick In 3D View in the web browser, when open3d cannot run
 server\legacy_bridge.py  helper for Z-ICP Legacy (ZBrush 2021 to 2025)
-legacy\                  Z-ICP Legacy: ZScript plugin template, start/copy scripts
+legacy\                  Z-ICP Legacy: ZScript template (build\ = the plugin to load), start/copy scripts
 tests\run_tests.py       maths tests + plugin end to end against a fake ZBrush module
 install.bat              one-time setup for all versions; run again after updating
 enable_autoload.bat      load the plugin at ZBrush startup
 disable_autoload.bat     stop loading it at startup
 start_server.bat         start the server by hand (shows its output)
-stop_server.bat          stop any running server
+stop_server.bat          stop any running server or Legacy helper
+diagnose.bat             writes diagnose.txt (Python, numpy/scipy/open3d load check) for bug reports
 run_tests.bat            run the test suite
 ```
 

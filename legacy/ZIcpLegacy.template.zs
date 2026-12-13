@@ -1,9 +1,10 @@
-// Z-ICP Legacy - ICP Align for ZBrush 2021 to 2025 (ZScript).                          v1.3.2
+// Z-ICP Legacy - ICP Align for ZBrush 2021 to 2025 (ZScript).                          v1.3.3
 // Adds ZPlugin > Z-ICP Legacy. Same alignment as Z-ICP for ZBrush 2026+, through a small
 // Python helper (server\legacy_bridge.py) that this plugin starts by itself.
 //
-// Do not load this template directly: install.bat writes legacy\build\ZIcpLegacy.txt
-// with your Z-ICP folder filled in. Load that one with ZScript > Load.
+// This is a template, not the plugin (so it is not a .txt file: ZScript > Load won't list it).
+// install.bat writes legacy\build\ZIcpLegacy.txt with your Z-ICP folder filled in. Load that
+// one with ZScript > Load.
 //
 // The plugin and the helper talk through files in <Z-ICP>\work\legacy:
 //   request.txt/.bin from here, progress.bin/.txt and reply.txt/.bin back (see legacy_bridge.py)
@@ -89,6 +90,18 @@
 		[VarSet, zRepTxt, [StrMerge, #zLegacy, #zBS, "reply.txt"]]
 		[VarSet, zProgBin, [StrMerge, #zLegacy, #zBS, "progress.bin"]]
 		[VarSet, zProgTxt, [StrMerge, #zLegacy, #zBS, "progress.txt"]]
+		// the template itself loaded, or the Z-ICP folder moved since install.bat: stop here
+		// instead of writing requests to a folder that does not exist ("Unable to Save File")
+		[VarSet, zTxt, [StrMerge, [StrFromAsc, 64], [StrFromAsc, 64]]]
+		[If, [StrFind, #zTxt, #zLegacy] > -1,
+			[MessageOK, "This is the Z-ICP Legacy template, not the plugin. Run install.bat in your Z-ICP folder, then in ZBrush use ZScript > Load on legacy\build\ZIcpLegacy.txt (the file install.bat names at the end).", #zTitle]
+			[Exit]
+		]
+		[If, [FileExists, #zHelper] == 0,
+			[VarSet, zMsg, [StrMerge, "Z-ICP not found: ", #zHelper, " - moved? Run install.bat again, then ZScript > Load its legacy\build\ZIcpLegacy.txt."]]
+			[MessageOK, #zMsg, #zTitle]
+			[Exit]
+		]
 		// sequence numbers start from ZBrush's run time so an old reply never matches
 		[VarSet, zTmp, [ZBrushInfo, 2]]
 		[VarSet, zSeq, INT(zTmp * 10) + 1]

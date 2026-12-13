@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Z-ICP: Pick In 3D View</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #29292b;
+               font: 14px/1.4 "Segoe UI", system-ui, sans-serif; color: #e8e8ea; }
+  canvas { display: block; width: 100%; height: 100%; cursor: crosshair; }
+  #bar { position: fixed; top: 0; left: 0; right: 0; display: flex; gap: 12px; align-items: center;
+         padding: 8px 12px; background: rgba(20,20,22,.88); }
+  #help { flex: 1; }
+  #status { font-weight: 600; white-space: nowrap; }
+  button { font: inherit; color: #fff; background: #4a4a50; border: 0; border-radius: 4px;
+           padding: 5px 14px; cursor: pointer; }
+  button:hover { background: #5c5c63; }
+  #done { background: #2f7d4f; }
+  #done:hover { background: #379a5f; }
+  .lbl { position: fixed; pointer-events: none; font: 600 12px system-ui, sans-serif;
+         padding: 0 4px; border-radius: 3px; transform: translate(6px, -18px); color: #111; }
+  .lbl.s { background: #ffb347; } .lbl.t { background: #7fd6ff; }
+  #over { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
+          background: rgba(20,20,22,.92); font-size: 18px; text-align: center; padding: 40px; }
+  kbd { background: #444; border-radius: 3px; padding: 0 4px; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="bar">
+  <div id="help"><b>Shift+click</b> a spot on the <b style="color:#ffb347">LEFT scan (Source)</b>, then the
+    same spot on the <b>RIGHT scan (Target)</b>. Repeat 3+ times. <kbd>Shift</kbd>+right-click or
+    <kbd>Ctrl+Z</kbd> undoes.<br>Drag: rotate &middot; right-drag: pan &middot; wheel: zoom at the cursor
+    &middot; double-click: centre there &middot; <kbd>R</kbd>: reset view &middot; <kbd>+</kbd>/<kbd>-</kbd>: point size</div>
+  <div id="status"></div>
+  <button id="undo">Undo</button>
+  <button id="done">Done</button>
+</div>
+<div id="over">Loading the scans&hellip;</div>
+<script>
+"use strict";
+const T = new URLSearchParams(location.search).get("t");
+const api = (p) => p + (p.includes("?") ? "&" : "?") + "t=" + encodeURIComponent(T);
+const cv = document.getElementById("c");
+const over = document.getElementById("over");
+const statusEl = document.getElementById("status");
+let gl, prog, mprog, pos, nrm, N = 0, NS = 0, picked = [], finished = false;
+let ptSize = 2, yaw = 0, pitch = 0, dist = 2, target = [0, 0, 0], home = null;
+const FOV = 45 * Math.PI / 180;
+
+function fail(msg) { over.style.display = "flex"; over.textContent = msg; }
+
+// ---------- matrices (column-major, as WebGL expects) ----------
+function rotM() {  // 3x3 row-major R = rotX(pitch) * rotY(yaw): world -> camera
+  const cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch);
+  return [cy, 0, sy,
+          sp * sy, cp, -sp * cy,
+          -cp * sy, sp, cp * cy];
+}
+function mvp() {
+  const R = rotM(), w = cv.width, h = cv.height, a = w / h;
+  const f = 1 / Math.tan(FOV / 2), near = dist * 0.01, far = dist * 10 + 10;
+  // view: p_c = R (p - target) + (0, 0, -dist)
+  const t = [0, 0, -dist];
+  for (let i = 0; i < 3; i++) t[i] -= R[i*3] * target[0] + R[i*3+1] * target[1] + R[i*3+2] * target[2];
+  const V = [R[0], R[3], R[6], 0,  R[1], R[4], R[7], 0,  R[2], R[5], R[8], 0,  t[0], t[1], t[2], 1];
+  const P = [f / a, 0, 0, 0,  0, f, 0, 0,  0, 0, (far + near) / (near - far), -1,
+             0, 0, 2 * far * near / (near - far), 0];
+  const M = new Float32Array(16);
+  for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) {
+    let s = 0; for (let k = 0; k < 4; k++) s += P[k*4 + r] * V[c*4 + k]; M[c*4 + r] = s;
+  }
+  return { M, R };
+}
+
+// ---------- WebGL ----------
+const VS = `attribute vec3 p; attribute vec3 n; uniform mat4 M; uniform mat3 R; uniform float sz;
+  uniform vec3 cs; uniform vec3 ct; uniform float ns; uniform float hasN; varying vec3 col;
+  void main() { gl_Position = M * vec4(p, 1.0); gl_PointSize = sz;
+    vec3 base = (ns > 0.5) ? cs : ct;
+    float l = 1.0;
+    if (hasN > 0.5) { vec3 nc = R * (n / 127.0); l = 0.3 + 0.7 * abs(nc.z); }
+    col = base * l; }`;
+const VS_IDX = VS.replace("uniform float ns;", "attribute float side; float ns;")
+                 .replace("void main() {", "void main() { ns = side;");
+const FS = `precision mediump float; varying vec3 col; void main() { gl_FragColor = vec4(col, 1.0); }`;
+const MVS = `attribute vec3 p; attribute vec3 c; uniform mat4 M; uniform float sz; varying vec3 col;
+  void main() { gl_Position = M * vec4(p, 1.0); gl_PointSize = sz; col = c; }`;
+
+function compile(vs, fs) {
+  const pr = gl.createProgram();
+  for (const [type, src] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]]) {
+    const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+    gl.attachShader(pr, s);
+  }
+  gl.linkProgram(pr);
+  if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(pr));
+  return pr;
+}
+
+let bufP, bufN, bufSide, bufM, bufMC;
+function setup() {
+  gl = cv.getContext("webgl", { antialias: false });
+  if (!gl) throw new Error("This browser cannot show 3D (WebGL is off or unsupported).");
+  prog = compile(VS_IDX, FS);
+  mprog = compile(MVS, FS);
+  bufP = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, bufP); gl.bufferData(gl.ARRAY_BUFFER, pos, gl.STATIC_DRAW);
+  const side = new Float32Array(N); side.fill(1, 0, NS);
+  bufSide = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, bufSide); gl.bufferData(gl.ARRAY_BUFFER, side, gl.STATIC_DRAW);
+  bufN = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, bufN);
+  gl.bufferData(gl.ARRAY_BUFFER, nrm || new Int8Array(N * 3), gl.STATIC_DRAW);
+  bufM = gl.createBuffer(); bufMC = gl.createBuffer();
+  gl.clearColor(0.16, 0.16, 0.17, 1);
+}
+
+function attr(pr, name, buf, size, type, norm) {
+  const loc = gl.getAttribLocation(pr, name);
+  if (loc < 0) return;
+  gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.enableVertexAttribArray(loc);
+  gl.vertexAttribPointer(loc, size, type, !!norm, 0, 0);
+}
+
+let queued = false;
+function redraw() { if (!queued) { queued = true; requestAnimationFrame(draw); } }
+function draw() {
+  queued = false;
+  const dpr = window.devicePixelRatio || 1;
+  const w = Math.round(cv.clientWidth * dpr), h = Math.round(cv.clientHeight * dpr);
+  if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
+  gl.viewport(0, 0, w, h);
+  gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+  const { M, R } = mvp();
+  // scene
+  gl.enable(gl.DEPTH_TEST);
+  gl.useProgram(prog);
+  for (let i = 0; i < 8; i++) gl.disableVertexAttribArray(i);
+  attr(prog, "p", bufP, 3, gl.FLOAT);
+  attr(prog, "n", bufN, 3, gl.BYTE);
+  attr(prog, "side", bufSide, 1, gl.FLOAT);
+  gl.uniformMatrix4fv(gl.getUniformLocation(prog, "M"), false, M);
+  gl.uniformMatrix3fv(gl.getUniformLocation(prog, "R"), false,  // column-major of R
+    new Float32Array([R[0], R[3], R[6], R[1], R[4], R[7], R[2], R[5], R[8]]));
+  gl.uniform1f(gl.getUniformLocation(prog, "sz"), ptSize * dpr);
+  gl.uniform3f(gl.getUniformLocation(prog, "cs"), 1.0, 0.55, 0.15);
+  gl.uniform3f(gl.getUniformLocation(prog, "ct"), 0.72, 0.74, 0.78);
+  gl.uniform1f(gl.getUniformLocation(prog, "hasN"), nrm ? 1 : 0);
+  gl.drawArrays(gl.POINTS, 0, N);
+  // picks: always on top
+  if (picked.length) {
+    const mp = new Float32Array(picked.length * 3), mc = new Float32Array(picked.length * 3);
+    picked.forEach((i, k) => {
+      mp.set(pos.subarray(i * 3, i * 3 + 3), k * 3);
+      mc.set(i < NS ? [1, 0.85, 0.2] : [0.3, 0.85, 1], k * 3);
+    });
+    gl.disable(gl.DEPTH_TEST);
+    gl.useProgram(mprog);
+    for (let i = 0; i < 8; i++) gl.disableVertexAttribArray(i);
+    gl.bindBuffer(gl.ARRAY_BUFFER, bufM); gl.bufferData(gl.ARRAY_BUFFER, mp, gl.DYNAMIC_DRAW);
+    gl.bindBuffer(gl.ARRAY_BUFFER, bufMC); gl.bufferData(gl.ARRAY_BUFFER, mc, gl.DYNAMIC_DRAW);
+    attr(mprog, "p", bufM, 3, gl.FLOAT);
+    attr(mprog, "c", bufMC, 3, gl.FLOAT);
+    gl.uniformMatrix4fv(gl.getUniformLocation(mprog, "M"), false, M);
+    gl.uniform1f(gl.getUniformLocation(mprog, "sz"), 9 * dpr);
+    gl.drawArrays(gl.POINTS, 0, picked.length);
+  }
+  labels(M);
+}
+
+// ---------- labels, status ----------
+const lblBox = document.body;
+let lbls = [];
+function labels(M) {
+  lbls.forEach(e => e.remove()); lbls = [];
+  let s = 0, t = 0;
+  for (const i of picked) {
+    const x = pos[i*3], y = pos[i*3+1], z = pos[i*3+2];
+    const cw = M[3]*x + M[7]*y + M[11]*z + M[15];
+    if (cw <= 0) continue;
+    const sx = ((M[0]*x + M[4]*y + M[8]*z + M[12]) / cw + 1) / 2 * cv.clientWidth;
+    const sy = (1 - (M[1]*x + M[5]*y + M[9]*z + M[13]) / cw) / 2 * cv.clientHeight;
+    const e = document.createElement("div");
+    const src = i < NS;
+    e.className = "lbl " + (src ? "s" : "t");
+    e.textContent = src ? ++s : ++t;
+    e.style.left = sx + "px"; e.style.top = sy + "px";
+    lblBox.appendChild(e); lbls.push(e);
+  }
+}
+function updateStatus() {
+  const s = picked.filter(i => i < NS).length, t = picked.length - s;
+  statusEl.textContent = `Source ${s} · Target ${t}` + (Math.min(s, t) >= 3 ? "  ✓" : "");
+}
+function send(extra) {
+  const body = JSON.stringify(Object.assign({ picked }, extra || {}));
+  return fetch(api("/picks"), { method: "POST", body }).catch(() => {});
+}
+function changed() { updateStatus(); redraw(); send(); }
+
+// ---------- picking: nearest front-most point under the cursor ----------
+function pickAt(cx, cy) {
+  const { M } = mvp();
+  const dpr = window.devicePixelRatio || 1, w = cv.clientWidth, h = cv.clientHeight;
+  const rad = 8, rad2 = rad * rad;
+  const cand = [];
+  let minW = Infinity;
+  for (let i = 0; i < N; i++) {
+    const x = pos[i*3], y = pos[i*3+1], z = pos[i*3+2];
+    const cw = M[3]*x + M[7]*y + M[11]*z + M[15];
+    if (cw <= 0) continue;
+    const sx = ((M[0]*x + M[4]*y + M[8]*z + M[12]) / cw + 1) / 2 * w;
+    const dx = sx - cx; if (dx > rad || dx < -rad) continue;
+    const sy = (1 - (M[1]*x + M[5]*y + M[9]*z + M[13]) / cw) / 2 * h;
+    const dy = sy - cy, d2 = dx*dx + dy*dy;
+    if (d2 > rad2) continue;
+    cand.push(i, d2, cw);
+    if (cw < minW) minW = cw;
+  }
+  if (!cand.length) return -1;
+  const tol = Math.max(minW * 0.01, dist * 0.004);  // the front surface only
+  let best = -1, bd = Infinity;
+  for (let k = 0; k < cand.length; k += 3)
+    if (cand[k+2] <= minW + tol && cand[k+1] < bd) { bd = cand[k+1]; best = cand[k]; }
+  return best;
+}
+
+// ---------- camera control ----------
+function resetView() {
+  let lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+  for (let i = 0; i < N; i++) for (let k = 0; k < 3; k++) {
+    const v = pos[i*3+k]; if (v < lo[k]) lo[k] = v; if (v > hi[k]) hi[k] = v;
+  }
+  target = [0, 1, 2].map(k => (lo[k] + hi[k]) / 2);
+  const ext = Math.max(hi[0] - lo[0], (hi[1] - lo[1]) * cv.clientWidth / Math.max(cv.clientHeight, 1));
+  dist = 0.6 * ext / Math.tan(FOV / 2) + (hi[2] - lo[2]);
+  yaw = 0; pitch = 0; redraw();
+}
+function camOffset(px, py) {  // screen offset in pixels -> world offset on the target plane
+  const R = rotM(), wpp = 2 * dist * Math.tan(FOV / 2) / cv.clientHeight;
+  const ox = px * wpp, oy = -py * wpp;
+  return [R[0]*ox + R[3]*oy, R[1]*ox + R[4]*oy, R[2]*ox + R[5]*oy];  // R^T (ox, oy, 0)
+}
+let drag = null;
+cv.addEventListener("contextmenu", e => e.preventDefault());
+cv.addEventListener("mousedown", e => {
+  if (finished) return;
+  if (e.shiftKey) {
+    if (e.button === 2) { picked.pop(); changed(); return; }
+    if (e.button === 0) {
+      const i = pickAt(e.offsetX, e.offsetY);
+      if (i >= 0) { picked.push(i); changed(); }
+      return;
+    }
+  }
+  drag = { b: e.button, x: e.clientX, y: e.clientY };
+});
+window.addEventListener("mouseup", () => { drag = null; });
+window.addEventListener("mousemove", e => {
+  if (!drag) return;
+  const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+  drag.x = e.clientX; drag.y = e.clientY;
+  if (drag.b === 0) {
+    yaw += dx * 0.008; pitch = Math.max(-1.55, Math.min(1.55, pitch + dy * 0.008));
+  } else {
+    const o = camOffset(dx, dy);
+    target = target.map((v, k) => v - o[k]);
+  }
+  redraw();
+});
+cv.addEventListener("wheel", e => {
+  e.preventDefault();
+  const f = Math.pow(1.0015, e.deltaY);
+  const o = camOffset(e.offsetX - cv.clientWidth / 2, e.offsetY - cv.clientHeight / 2);
+  target = target.map((v, k) => v + o[k] * (1 - f));  // zoom towards the cursor
+  dist *= f; redraw();
+}, { passive: false });
+cv.addEventListener("dblclick", e => {
+  const i = pickAt(e.offsetX, e.offsetY);
+  if (i >= 0) { target = [pos[i*3], pos[i*3+1], pos[i*3+2]]; redraw(); }
+});
+window.addEventListener("keydown", e => {
+  if (finished) return;
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") { picked.pop(); changed(); e.preventDefault(); }
+  else if (e.key === "r" || e.key === "R") resetView();
+  else if (e.key === "+" || e.key === "=") { ptSize = Math.min(8, ptSize + 1); redraw(); }
+  else if (e.key === "-" || e.key === "_") { ptSize = Math.max(1, ptSize - 1); redraw(); }
+});
+window.addEventListener("resize", redraw);
+document.getElementById("undo").onclick = () => { if (!finished) { picked.pop(); changed(); } };
+document.getElementById("done").onclick = async () => {
+  if (finished) return;
+  finished = true;
+  await send({ done: true });
+  fail("Done: the picks went to ZBrush. You can close this tab.");
+};
+// closing the tab counts as Done, like closing the 3D window
+window.addEventListener("pagehide", () => {
+  if (!finished) navigator.sendBeacon(api("/picks"), JSON.stringify({ picked, closed: true }));
+});
+setInterval(() => { if (!finished) fetch(api("/ping")).catch(() => {}); }, 5000);
+
+// ---------- start ----------
+(async () => {
+  try {
+    const meta = await (await fetch(api("/meta"))).json();
+    N = meta.n; NS = meta.n_src; picked = meta.picked || [];
+    pos = new Float32Array(await (await fetch(api("/pos"))).arrayBuffer());
+    if (meta.normals) nrm = new Int8Array(await (await fetch(api("/nrm"))).arrayBuffer());
+    setup();
+    over.style.display = "none";
+    resetView(); updateStatus();
+  } catch (err) {
+    fail("The 3D view could not start: " + err.message);
+  }
+})();
+</script>
+</body>
+</html>

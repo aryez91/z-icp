@@ -1,4 +1,4 @@
-"""A line-by-line Python stand-in for legacy/ZIcpLegacy.template.txt, driving the fake ZBrush.
+"""A line-by-line Python stand-in for legacy/ZIcpLegacy.template.zs, driving the fake ZBrush.
 
 ZScript cannot run outside ZBrush, so the tests run this mirror of it instead: same request
 slots, same file order, same waiting and launching rules, float32 numbers like ZScript's

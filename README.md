@@ -107,6 +107,8 @@ except **Merge**. Good to know:
 
 - If the plugin says the helper did not start, run `legacy\start_helper.bat` and press the
   button again.
+- **Something does not load?** Double-click `diagnose.bat`: it opens `diagnose.txt`, which shows
+  whether numpy, scipy and open3d load, and the exact error if not. Send it with a report.
 - **"The 3D view could not open: open3d ..."**: the message names the Python in use. If it is
   not `server\.venv` in your Z-ICP folder, an old helper was still running: close ZBrush, run
   `install.bat` (it stops old helpers), start ZBrush. If it mentions a DLL, install the
@@ -238,6 +240,7 @@ enable_autoload.bat      load the plugin at ZBrush startup
 disable_autoload.bat     stop loading it at startup
 start_server.bat         start the server by hand (shows its output)
 stop_server.bat          stop any running server or Legacy helper
+diagnose.bat             writes diagnose.txt (Python, numpy/scipy/open3d load check) for bug reports
 run_tests.bat            run the test suite
 ```
 

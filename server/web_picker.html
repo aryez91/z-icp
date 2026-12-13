@@ -329,12 +329,22 @@ window.addEventListener("keydown", e => {
   if (finished) return;
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") { picked.pop(); changed(); e.preventDefault(); }
   else if (e.key === "r" || e.key === "R") resetView();
-  else if ((e.key === "s" || e.key === "S") && tris) toggleView();
+  else if (e.key === "s" || e.key === "S") {
+    if (tris) toggleView();
+    else flash("Shading is for scans up to 1 million triangles. These are denser, so they are " +
+               "shown as points, which look solid at this density.");
+  }
   else if (e.key === "+" || e.key === "=") { ptSize = Math.min(8, ptSize + 1); redraw(); }
   else if (e.key === "-" || e.key === "_") { ptSize = Math.max(1, ptSize - 1); redraw(); }
 });
 window.addEventListener("resize", redraw);
 const viewBtn = document.getElementById("view");
+let flashTimer = 0;
+function flash(msg) {  // a short note in the status area
+  statusEl.textContent = msg; statusEl.style.whiteSpace = "normal"; statusEl.style.maxWidth = "420px";
+  clearTimeout(flashTimer);
+  flashTimer = setTimeout(() => { statusEl.style.whiteSpace = ""; statusEl.style.maxWidth = ""; updateStatus(); }, 6000);
+}
 function toggleView() {
   showSurf = !showSurf;
   viewBtn.textContent = showSurf ? "Points" : "Shaded";
@@ -366,6 +376,9 @@ setInterval(() => { if (!finished) fetch(api("/ping")).catch(() => {}); }, 5000)
     setup();
     over.style.display = "none";
     if (tris) viewBtn.style.display = "";  // only scans with faces can be shaded
+    if (tris && (NTS === 0 || NT === NTS))  // one scan shaded, the other too dense
+      setTimeout(() => flash((NTS === 0 ? "The Source" : "The Target") + " is over 1 million " +
+                             "triangles, so it is shown as points (Points/Shaded switches the other)."), 300);
     resetView(); updateStatus();
   } catch (err) {
     fail("The 3D view could not start: " + err.message);

@@ -708,7 +708,7 @@ class Bridge:
     def selftest(self, r: list, tool_path: str) -> None:
         """What the ZScript read from ZBrush, to diagnose differences between versions."""
         rep = [f"Z-ICP Legacy helper {VERSION} self test  {time.strftime('%Y-%m-%d %H:%M:%S')}",
-               f"python: {sys.version}",
+               f"python: {sys.version}  ({sys.executable})",
                f"zbrush version: {r[41]}",
                f"active SubTool id: {int(r[4])}   index: {r[31]}",
                f"active tool path: {tool_path!r}   -> name {subtool_name(tool_path)!r}",
@@ -774,7 +774,8 @@ def serve(workdir: str, once: bool = False, idle_hours: float = LEGACY_IDLE_HOUR
     lock = _lock(b.p("helper.lock"))
     if lock is None:
         return 0  # another helper is already serving this folder
-    b.log(f"helper {VERSION} started, Python {sys.version.split()[0]}, pid {os.getpid()}")
+    b.log(f"helper {VERSION} started, Python {sys.version.split()[0]} ({sys.executable}), "
+          f"pid {os.getpid()}")
     try:  # a request left over from an earlier session must not run now
         if time.time() - os.path.getmtime(b.p("request.bin")) > 60:
             _remove(b.p("request.bin"))

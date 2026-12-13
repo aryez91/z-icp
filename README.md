@@ -107,6 +107,10 @@ except **Merge**. Good to know:
 
 - If the plugin says the helper did not start, run `legacy\start_helper.bat` and press the
   button again.
+- **"The 3D view could not open: open3d ..."**: the message names the Python in use. If it is
+  not `server\.venv` in your Z-ICP folder, an old helper was still running: close ZBrush, run
+  `install.bat` (it stops old helpers), start ZBrush. If it mentions a DLL, install the
+  [Visual C++ Redistributable (x64)](https://aka.ms/vs/17/release/vc_redist.x64.exe).
 - **"Unable to Save File ... @@LEGACY_DIR@@"** (1.3.2 and older): ZBrush loaded the template
   `legacy\ZIcpLegacy.template.txt` instead of the plugin. Load `legacy\build\ZIcpLegacy.txt`
   and restart ZBrush. 1.3.3 and newer remove the template from that list and warn instead.
@@ -233,7 +237,7 @@ install.bat              one-time setup for all versions; run again after updati
 enable_autoload.bat      load the plugin at ZBrush startup
 disable_autoload.bat     stop loading it at startup
 start_server.bat         start the server by hand (shows its output)
-stop_server.bat          stop any running server
+stop_server.bat          stop any running server or Legacy helper
 run_tests.bat            run the test suite
 ```
 

@@ -5,5 +5,10 @@ cd /d "%~dp0.."
 set "PYTHONPATH="
 set "PYTHONHOME="
 set "PYW=server\.venv\Scripts\pythonw.exe"
-if not exist "%PYW%" set "PYW=pythonw"
+rem never fall back to another Python on the PATH: it would lack numpy, scipy and open3d
+if not exist "%PYW%" (
+    echo Z-ICP is not installed in this folder yet: run install.bat in %CD% first.
+    pause
+    exit /b 1
+)
 start "Z-ICP helper" "%PYW%" -I "server\legacy_bridge.py" --workdir "%CD%\work"

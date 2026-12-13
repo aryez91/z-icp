@@ -168,11 +168,24 @@ def _foreground(title: str) -> None:
         pass
 
 
+def open3d_error(e: ImportError) -> str:
+    """Why open3d cannot be used, naming the Python, so a wrong one is easy to spot."""
+    py = f"Python {sys.version.split()[0]} at {sys.executable}"
+    if isinstance(e, ModuleNotFoundError) and getattr(e, "name", "") == "open3d":
+        return (f"open3d is not installed in the Python Z-ICP is using ({py}). "
+                "Close ZBrush, run install.bat again, then start ZBrush.")
+    if "DLL" in str(e):
+        return ("open3d did not load: the Microsoft Visual C++ runtime is probably missing. "
+                "Install https://aka.ms/vs/17/release/vc_redist.x64.exe and try again. "
+                f"({py}: {str(e)[:120]})")
+    return f"open3d is installed but did not load ({py}): {str(e)[:200]}"
+
+
 def _window(inp: str, out: str) -> None:
     try:
         import open3d as o3d
-    except ImportError:
-        json.dump({"error": "open3d is not installed. Run install.bat again."}, open(out, "w"))
+    except ImportError as e:
+        json.dump({"error": open3d_error(e)}, open(out, "w"))
         return
     d = np.load(inp)
     sig = d["signs"]

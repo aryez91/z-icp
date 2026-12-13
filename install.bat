@@ -7,6 +7,10 @@ set "PYTHONPATH="
 set "PYTHONHOME="
 set "ROOT=%CD%"
 
+rem ---- 0. stop a running server or Legacy helper: it keeps the Python it started with, so an
+rem old one (say from before a reinstall) would go on without open3d, and it locks server\.venv
+call "%~dp0stop_server.bat" nopause >nul 2>&1
+
 rem ---- 1. find a Python to build the virtual environment with ----------------------------
 rem open3d (Pick In 3D View, Merge) has builds for 64-bit Python 3.10 to 3.14 only.
 set "OKVER=import sys,struct,venv;sys.exit(0 if (3,10)<=sys.version_info[:2]<=(3,14) and struct.calcsize('P')==8 else 1)"
@@ -60,6 +64,17 @@ if errorlevel 1 goto :fail
 rem ---- 4. quick self check of the alignment code --------------------------------------
 "server\.venv\Scripts\python.exe" -c "import sys;sys.path.insert(0,r'server');import icp_core,numpy,scipy;print('Server environment OK: numpy',numpy.__version__,'scipy',scipy.__version__)"
 if errorlevel 1 goto :fail
+rem open3d (Pick In 3D View, Merge) can install fine and still fail to load, e.g. without the
+rem Visual C++ runtime, so load it here instead of finding out in ZBrush
+"server\.venv\Scripts\python.exe" -c "import open3d;print('open3d OK:',open3d.__version__)"
+if errorlevel 1 (
+    echo.
+    echo open3d is installed but does not load ^(the error is above^).
+    echo If it mentions a DLL, install the Microsoft Visual C++ Redistributable ^(x64^):
+    echo   https://aka.ms/vs/17/release/vc_redist.x64.exe
+    echo then run install.bat again.
+    goto :fail
+)
 
 rem ---- 5. Z-ICP Legacy ZScript with this folder's paths (ZBrush 2021 to 2025) ----------
 set "LEGACY=1"

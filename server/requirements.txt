@@ -1,3 +1,5 @@
-numpy>=1.24
-scipy>=1.10
-open3d>=0.19
+# What the Z-ICP server needs. install.bat installs these into server\.venv, built from
+# Z-ICP's own Python 3.12.10, with every dependency pinned in constraints.txt.
+numpy==2.5.5
+scipy==1.18.1
+open3d==0.20.0

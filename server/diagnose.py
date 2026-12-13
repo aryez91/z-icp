@@ -10,11 +10,19 @@ import traceback
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
+def _own_python():
+    """True when server\\.venv was built from Z-ICP's own Python (install.bat 1.4.0 and later),
+    not from a Python installed on the PC."""
+    n = lambda p: os.path.normcase(os.path.realpath(p))
+    return n(sys.base_prefix) == n(os.path.join(ROOT, "server", "python"))
+
+
 def main(out_path):
     lines = [f"Z-ICP diagnosis   folder: {ROOT}",
              f"Python {sys.version}",
              f"executable: {sys.executable}",
              f"prefix: {sys.prefix}   (in server\\.venv: {sys.prefix != sys.base_prefix})",
+             f"base Python: {sys.base_prefix}   (Z-ICP's own server\\python: {_own_python()})",
              f"System: {platform.platform()}   64-bit: {sys.maxsize > 2**32}", ""]
     for name in ("numpy", "scipy", "open3d"):
         try:

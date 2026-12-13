@@ -23,6 +23,7 @@
 [VarDef, zProgTxt, ""]
 [VarDef, zTxt, ""]
 [VarDef, zMsg, ""]
+[VarDef, zQuiet, ""]
 [VarDef, zPath1, ""]
 [VarDef, zPath2, ""]
 [VarDef, zNote, ""]
@@ -261,10 +262,18 @@
 	[ISet, "ZPlugin:Z-ICP Legacy:Tgt Pts", zTgtN]
 ]
 
-// shows the helper's message (errors always, other messages when not empty)
+// shows the helper's message: errors always in a dialog; a message starting with ~ is a
+// routine success, kept for the note bar (zQuiet) instead of a dialog ("verbose": true in
+// config.json makes the helper send everything as dialogs again)
 [RoutineDef, zShow,
-	[If, (zStatus == 1) || ([StrLength, #zMsg] > 0),
-		[MessageOK, #zMsg, #zTitle]
+	[VarSet, zQuiet, ""]
+	[If, (zStatus != 1) && ([StrFind, "~", #zMsg] == 0),
+		[VarSet, zQuiet, [StrExtract, #zMsg, 1, [StrLength, #zMsg] - 1]]
+		[NoteBar, [StrMerge, "Z-ICP: ", #zQuiet]]
+	, // else
+		[If, (zStatus == 1) || ([StrLength, #zMsg] > 0),
+			[MessageOK, #zMsg, #zTitle]
+		]
 	]
 ]
 
@@ -274,7 +283,7 @@
 	[VarSet, zNoLaunch, 0]
 	[RoutineCall, zSend]
 	[RoutineCall, zShow]
-	[If, zStatus == 0,
+	[If, (zStatus == 0) && ([StrLength, #zQuiet] == 0),
 		[NoteBar, [StrMerge, "Z-ICP: ", #done, "   Source points ", zSrcN, " / Target points ", zTgtN]]
 	]
 	, action, done]
@@ -473,9 +482,7 @@
 					[VarSet, zExpPts, 0]
 					[RoutineCall, zImport]
 				]
-				[If, [StrLength, #zMsg] > 0,
-					[MessageOK, #zMsg, #zTitle]
-				]
+				[RoutineCall, zShow]
 				[VarSet, zMsg, zMsgA]
 				[VarSet, zStatus, 3]
 			]
@@ -487,7 +494,11 @@
 	, // else
 		[RoutineCall, zShow]
 		[If, zStatus != 1,
-			[NoteBar, [StrMerge, "Z-ICP: done.   Source points ", zSrcN, " / Target points ", zTgtN]]
+			[If, [StrLength, #zQuiet] > 0,
+				[NoteBar, [StrMerge, "Z-ICP: ", #zQuiet, "   Points ", zSrcN, " / ", zTgtN]]
+			, // else
+				[NoteBar, [StrMerge, "Z-ICP: done.   Source points ", zSrcN, " / Target points ", zTgtN]]
+			]
 		]
 	]
 	, mode]

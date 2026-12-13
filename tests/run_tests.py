@@ -137,7 +137,7 @@ def test_plugin_end_to_end(tmp):
     proj = os.path.join(tmp, "proj")
     shutil.copytree(ROOT, proj, ignore=shutil.ignore_patterns("work", ".venv", "__pycache__"))
     with open(os.path.join(proj, "config.json"), "w") as f:
-        json.dump({"python": sys.executable, "port": PORT}, f)
+        json.dump({"python": sys.executable, "port": PORT, "verbose": True}, f)
     fake_picks = os.path.join(tmp, "fake_picks.json")
     os.environ["ZICP_FAKE_PICKS"] = fake_picks  # the server inherits it (see picker.py)
     make_scene(False)
@@ -505,6 +505,22 @@ def test_plugin_end_to_end(tmp):
         plugin.STATE["src_points"], plugin.STATE["tgt_points"] = [], []
         zbc.click("ICP Refine")
         check("e2e: ICP with no overlap", "no overlap" in last(), repr(last()[:70]))
+        # quiet by default: a successful alignment is one note bar line, errors still pop up
+        with open(os.path.join(proj, "config.json"), "w") as f:
+            json.dump({"python": sys.executable, "port": PORT}, f)
+        truth, sp, tp = fresh(False)
+        pick(sp, tp)
+        n_msg = len(zbc.MESSAGES)
+        zbc.click("Points + ICP")
+        check("e2e: quiet success goes to the note bar", len(zbc.MESSAGES) == n_msg
+              and "aligned." in zbc.NOTEBAR[-1] and err(truth) < 0.01,
+              f"{len(zbc.MESSAGES) - n_msg} new popups | {zbc.NOTEBAR[-1][:120]!r}")
+        plugin.STATE["src_points"], plugin.STATE["tgt_points"] = [], []
+        zbc.click("Align Points")
+        check("e2e: errors still pop up when quiet", len(zbc.MESSAGES) == n_msg + 1
+              and "At least 3 point pairs" in last())
+        with open(os.path.join(proj, "config.json"), "w") as f:
+            json.dump({"python": sys.executable, "port": PORT, "verbose": True}, f)
         zbc.press("Transform:Move"); zbc.click("Draw Mode")
         check("e2e: draw mode", "Draw mode" in zbc.NOTEBAR[-1] and zbc.get("Transform:Move") == 0)
         zbc.DRAW_PRESS_WORKS = False
@@ -696,6 +712,9 @@ def test_legacy(tmp):
     shutil.copytree(os.path.join(ROOT, "server"), os.path.join(proj, "server"),
                     ignore=shutil.ignore_patterns(".venv", "__pycache__"))
     os.environ["ZICP_FAKE_PICKS"] = os.path.join(tmp, "legacy_picks.json")  # the helper inherits it
+    cfg = os.path.join(proj, "config.json")
+    with open(cfg, "w") as f:  # full reports as dialogs, as the checks below read them
+        json.dump({"verbose": True}, f)
     c = Client(proj)
     c.binary = 0  # OBJ first; binary export is tested further down
     truth, sp, tp = make_scene(False)
@@ -812,6 +831,19 @@ def test_legacy(tmp):
         check("legacy: auto align", "Auto Align: pose 1 of" in c.messages[-1], c.messages[-1])
         c.align(6)
         check("legacy: next candidate", "pose 2 of" in c.messages[-1], c.messages[-1])
+        # default (not verbose): a routine success is one note-bar line, no dialog
+        os.remove(cfg)
+        n_msgs = len(c.messages)
+        c.align(6)
+        check("legacy: quiet success goes to the note bar", len(c.messages) == n_msgs
+              and c.notes and c.notes[-1].startswith("Aligned. Auto Align: pose")
+              and "Next Candidate" in c.notes[-1] and len(c.notes[-1]) < 200,
+              repr(c.notes[-1:]))
+        c.align(1)
+        check("legacy: errors still pop up when quiet", len(c.messages) == n_msgs + 1,
+              repr(c.messages[-1:]))
+        with open(cfg, "w") as f:
+            json.dump({"verbose": True}, f)
         state = json.load(open(os.path.join(proj, "work", "legacy", "state.json")))
         check("legacy: trash emptied after imports", len(state["trash"]) <= 2, str(state["trash"]))
         zbc.select_subtool(1)

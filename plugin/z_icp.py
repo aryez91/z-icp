@@ -155,6 +155,12 @@ CONFIG.update(_load_json(CONFIG_FILE, {}))
 MAX_UNDO = max(1, int(CONFIG.get("max_undo") or 5))
 
 
+def _verbose() -> bool:
+    """"verbose": true in config.json: every result in a dialog (for testing). Off by
+    default: routine successes are one line in the note bar; errors and warnings pop up."""
+    return bool(_load_json(CONFIG_FILE, {}).get("verbose"))
+
+
 def _save_state() -> None:
     os.makedirs(WORK_DIR, exist_ok=True)
     with open(STATE_FILE, "w", encoding="utf-8") as f:
@@ -492,14 +498,14 @@ def _store_picks(result: dict, src_file: str, src_alt, restore_idx: int) -> str:
     STATE["src_points"], STATE["tgt_points"] = sp, tp
     _save_state()
     _refresh_counts()
-    if len(sp) < 3 or extra:
+    if len(sp) < 3 or extra or _verbose():
         zbc.message_ok(f"{len(sp)} point pair{'s' if len(sp) != 1 else ''} picked." + extra +
                        ("\nAt least 3 are needed: press Pick In 3D View again." if len(sp) < 3
                         else ""), TITLE)
     return f"{TITLE}: {len(sp)} point pairs picked in the 3D view."
 
 
-def _align(mode: str, force_obj: bool = False, init=None, candidate=None) -> None:
+def _align(mode: str, force_obj: bool = False, init=None, candidate=None):
     src_idx = _index_of(STATE["source_id"], "Source")
     tgt_idx = _index_of(STATE["target_id"], "Target")
     if src_idx == tgt_idx:
@@ -627,7 +633,8 @@ def _align(mode: str, force_obj: bool = False, init=None, candidate=None) -> Non
                     "is now off and OBJ was used instead.")
         else:
             STATE["goz"] = {"ok": True, "sign_rel": result.get("sign_rel", [1, 1, 1])}
-            note = "\n\nBinary export checked against OBJ: OK. Later runs will be faster."
+            if _verbose():
+                note = "\n\nBinary export checked against OBJ: OK. Later runs will be faster."
     _remove(out_file, out_alt)  # only needed for the import; scans make these big
     warn = ""
     if problem:
@@ -708,7 +715,24 @@ def _align(mode: str, force_obj: bool = False, init=None, candidate=None) -> Non
                  f"{' (Target reused)' if reused or result.get('target_cached') else ''},  solve {t_solve - t_export:.1f},  "
                  f"import {t_end - t_solve:.1f}   [{'binary' if use_goz else 'OBJ'}]")
     _log("timing:", lines[-1], result.get("timing"))
-    zbc.message_ok("\n".join(lines) + note + warn, TITLE)
+    if _verbose() or warn or note or (mk and not (mk["source_has_mask_data"]
+                                                 and mk["target_has_mask_data"])):
+        zbc.message_ok("\n".join(lines) + note + warn, TITLE)
+        return None
+    # routine success: one line in the note bar instead of a dialog
+    short = []
+    if mode == "auto" or candidate is not None:
+        short.append(f"pose {auto['index'] + 1} of {len(auto['candidates'])}, "
+                     f"{auto['overlaps'][auto['index']] * 100:.0f}% on Target")
+    if lm:
+        short.append(f"{lm['pairs']} pairs RMS {lm['rms'] * u:.3g}")
+    if ic:
+        short.append(f"ICP RMS {ic['rms_before'] * u:.3g} -> {ic['rms_after'] * u:.3g}")
+        if ic.get("scaled"):
+            short.append(f"scale {(sc_total - 1) * 100:+.2f}%")
+    hint = ("  Wrong way? Next Candidate." if (mode == "auto" or candidate is not None)
+            and len(auto["candidates"]) > 1 else "")
+    return f"{TITLE}: aligned. {', '.join(short)}.  {t_end - t_begin:.1f} s.{hint}"
 
 
 def _next_step() -> str:
@@ -886,22 +910,22 @@ def on_clear_points(sender: str):
 
 @_guard
 def on_align_points(sender: str) -> None:
-    _align("points")
+    return _align("points")
 
 
 @_guard
 def on_align_both(sender: str) -> None:
-    _align("points_icp")
+    return _align("points_icp")
 
 
 @_guard
 def on_align_icp(sender: str) -> None:
-    _align("icp")
+    return _align("icp")
 
 
 @_guard
 def on_auto_align(sender: str) -> None:
-    _align("auto")
+    return _align("auto")
 
 
 @_guard
@@ -915,7 +939,7 @@ def on_next_candidate(sender: str) -> None:
                         "If it is wrong, use point pairs instead.")
     k = (auto["index"] + 1) % n
     init = _matmul4(auto["candidates"][k], _inv_sim4(auto["total"]))
-    _align("icp", init=init, candidate=k)
+    return _align("icp", init=init, candidate=k)
 
 
 def _all_subtool_ids() -> list:
@@ -1083,7 +1107,9 @@ def on_restore(sender: str) -> None:
     _save_state()
     _refresh_counts()
     _try(lambda: zbc.select_subtool(back))
-    zbc.message_ok("SubTool restored to its position before the last alignment.", TITLE)
+    if _verbose():
+        zbc.message_ok("SubTool restored to its position before the last alignment.", TITLE)
+    return f"{TITLE}: Source restored to its position before the last alignment."
 
 
 @_guard

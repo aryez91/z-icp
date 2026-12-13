@@ -153,8 +153,8 @@ Both scans must be SubTools of the same tool, in Edit mode, with nothing hidden.
      On PCs where open3d cannot run (older CPUs without AVX, some virtual machines) the same
      view opens in your **web browser** instead: pick the same way, then press **Done** (or
      close the tab). Scans up to 1 million triangles show as shaded surfaces there (clicks
-     land on the surface; `S` or the Points button switches to points); denser ones as
-     points, which look solid at that density. To always use the browser view, add `"picker": "browser"` to
+     land on the surface), denser ones as points, which look solid at that density. `S` or the
+     Shaded/Points button switches; a dense scan is loaded as a surface only when you ask. To always use the browser view, add `"picker": "browser"` to
      `config.json`.
    - **In ZBrush**: **Pick Mode** switches to Move with the action line (press `Y` if the
      Gizmo shows instead). For each landmark select the SubTool (Alt+click), click-drag a

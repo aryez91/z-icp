@@ -564,17 +564,20 @@ def test_web_picker():
     def browser(url):
         def go():
             base, q = url.split("/?")
-            seen["page"] = b"Pick In 3D View" in urllib.request.urlopen(f"{base}/?{q}").read()
-            meta = json.load(urllib.request.urlopen(f"{base}/meta?{q}"))
-            seen["meta"] = (meta["n"], meta["n_src"], meta["normals"])
-            pos = np.frombuffer(urllib.request.urlopen(f"{base}/pos?{q}").read(), "<f4")
-            seen["pos"] = pos.size
+            get = lambda path: urllib.request.urlopen(f"{base}{path}{'&' if '?' in path else '?'}{q}").read()
+            seen["page"] = b"Pick In 3D View" in get("/")
+            meta = json.loads(get("/meta"))
+            seen["meta"] = [(c["name"], c["mode"], c["can_shade"]) for c in meta["scans"]]
+            info = json.loads(get("/info?scan=1&mode=points"))
+            seen["pos"] = (info["nv"], len(np.frombuffer(get("/bin?scan=1&mode=points&what=pos"), "<f4")))
+            seen["nosurf"] = "no faces" in json.loads(get("/info?scan=0&mode=mesh")).get("error", "")
             try:
                 urllib.request.urlopen(f"{base}/meta?t=wrong")
                 seen["token"] = False
             except Exception:
                 seen["token"] = True
-            body = json.dumps({"picked": [3, 500 + 4, 10, 500 + 20, 30], "done": True}).encode()
+            picks = [[0, 3], [1, 4], [0, 10], [1, 20], [0, 30]]
+            body = json.dumps({"picked": [p + [0, 0, 0] for p in picks], "done": True}).encode()
             urllib.request.urlopen(urllib.request.Request(f"{base}/picks?{q}", data=body)).read()
         threading.Thread(target=go, daemon=True).start()
 
@@ -589,8 +592,10 @@ def test_web_picker():
             os.environ.pop("ZICP_PICKER", None)
         else:
             os.environ["ZICP_PICKER"] = old_env
-    check("web picker: page data served", seen.get("page") and seen.get("meta") == (1200, 500, True)
-          and seen.get("pos") == 3600, str(seen))
+    check("web picker: page and data served", seen.get("page") and seen.get("meta") ==
+          [("Source", "points", False), ("Target", "points", False)] and seen.get("pos") == (700, 2100),
+          str(seen))
+    check("web picker: no surface without faces", seen.get("nosurf") is True)
     check("web picker: wrong token refused", seen.get("token") is True)
     check("web picker: picks paired in order, extra dropped",
           np.allclose(sp, src[[3, 10]]) and np.allclose(tp, tgt[[4, 20]]) and "dropped" in note, note)
@@ -606,21 +611,39 @@ def test_web_picker():
         check("web picker: used by itself when open3d cannot load",
               len(sp) == 2 and "web browser" in note and picker.OPEN3D_BROKEN, note)
         picker.OPEN3D_BROKEN = ""
-    # surfaces: faces become triangles (quads split); dense meshes stay points
+    # surfaces: quads split; small meshes start shaded, dense ones as points but can be shaded
     quads = np.array([[0, 1, 2, 3], [1, 4, 2, -1]])
     check("web picker: quads split into triangles", web_picker.triangles(quads).tolist()
-          == [[0, 1, 2], [1, 4, 2], [0, 2, 3]])
+          == [[0, 1, 2], [1, 4, 2], [0, 2, 3]] and web_picker.triangle_count(quads) == 3)
     g = np.stack(np.meshgrid(np.arange(300.0), np.arange(300.0)), -1).reshape(-1, 2)
     grid = np.hstack((g, np.zeros((len(g), 1))))
     ij = np.arange(90000).reshape(300, 300)[:-1, :-1].reshape(-1)
-    gq = np.stack([ij, ij + 1, ij + 301, ij + 300], 1)
+    gq = np.stack([ij, ij + 1, ij + 301, ij + 300], 1).astype(np.int32)
     old_max, web_picker.MAX_TRIS = web_picker.MAX_TRIS, 20000
-    used, t2 = web_picker.prepare(grid, gq, np.arange(7))
-    web_picker.MAX_TRIS = old_max
-    check("web picker: dense mesh shown as points", t2 is None and len(used) == 7)
-    used, t2 = web_picker.prepare(grid, gq[:10], np.arange(5))
-    check("web picker: small mesh kept whole", len(t2) == 20 and np.allclose(grid[used][t2[0]],
-          grid[gq[0, :3]]))
+    try:
+        dense = web_picker.Scan("Target", grid, None, gq, np.arange(7), (1, -1, -1), 0.0)
+        small = web_picker.Scan("Source", grid, None, gq[:10], np.arange(5), (1, -1, -1), 0.0)
+        m = dense.build("mesh")
+        check("web picker: dense mesh starts as points, shades on request",
+              dense.start_mode() == "points" and len(dense.build("points")["idx"]) == 7
+              and len(m["tris"]) == 2 * len(gq) and m["tris"].max() < len(m["idx"]))
+        sm = small.build("mesh")
+        check("web picker: small mesh starts shaded, same vertices",
+              small.start_mode() == "mesh" and len(sm["tris"]) == 20
+              and np.allclose(sm["pos"][sm["tris"][0]], small.display(gq[0, :3])))
+        old_hard, web_picker.HARD_MAX_TRIS = web_picker.HARD_MAX_TRIS, 1000
+        try:
+            huge = web_picker.Scan("Target", grid, None, gq, np.arange(7), (1, -1, -1), 0.0)
+            try:
+                huge.build("mesh")
+                refused = False
+            except web_picker.WebPickError as e:
+                refused = "more than a browser" in str(e)
+        finally:
+            web_picker.HARD_MAX_TRIS = old_hard
+        check("web picker: too big for a surface is refused plainly", refused)
+    finally:
+        web_picker.MAX_TRIS = old_max
     lay = web_picker.layout(src, tgt, np.array([1.0, -1.0, -1.0]))
     check("web picker: scans side by side, Source left",
           lay[:500, 0].max() < lay[500:, 0].min())

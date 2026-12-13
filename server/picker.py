@@ -50,6 +50,7 @@ def pick_pairs(src_pts, src_nrm, tgt_pts, tgt_nrm, view_signs=(1.0, -1.0, -1.0),
     """Shows both point sets side by side and returns the picked pairs as
     (source points, target points, note) in the coordinates given. With faces ((n, 3) or
     (n, 4), -1 = no 4th corner) the browser view draws shaded surfaces instead of points."""
+    global LAST_OPENED, OPEN3D_BROKEN
     src_pts, tgt_pts = np.asarray(src_pts, float), np.asarray(tgt_pts, float)
     fake = os.environ.get("ZICP_FAKE_PICKS", "")
     if fake and os.path.isfile(fake):  # tests: "click" the points nearest to the given ones
@@ -68,29 +69,36 @@ def pick_pairs(src_pts, src_nrm, tgt_pts, tgt_nrm, view_signs=(1.0, -1.0, -1.0),
     if not _browser_only():
         res, why = _open3d_window(src_pts[si], s_n, tgt_pts[ti], t_n, view_signs, timeout)
         if res is None:  # open3d cannot run on this PC: same view in the web browser instead
-            global OPEN3D_BROKEN
             OPEN3D_BROKEN = why
             note = "(open3d cannot run on this PC, so the 3D view opened in your web browser.)"
     if res is None:
-        import web_picker  # same folder
-        # surfaces where faces are known (small enough to draw), else points as in the window
-        si, s_f = web_picker.prepare(src_pts, src_faces, si)
-        ti, t_f = web_picker.prepare(tgt_pts, tgt_faces, ti)
-        s_n = np.asarray(src_nrm, float)[si] if src_nrm is not None else None
-        t_n = np.asarray(tgt_nrm, float)[ti] if tgt_nrm is not None else None
+        import web_picker  # same folder: same view in the browser, surfaces where faces are known
         try:
-            picked, opened = web_picker.run(src_pts[si], s_n, tgt_pts[ti], t_n, view_signs,
-                                            TITLE, timeout, src_tris=s_f, tgt_tris=t_f)
+            picks, opened = web_picker.run(
+                src_pts, src_nrm, tgt_pts, tgt_nrm, view_signs, TITLE, timeout,
+                src_faces=src_faces, tgt_faces=tgt_faces, src_sub=si, tgt_sub=ti)
         except web_picker.WebPickError as e:
             raise PickError(str(e))
-        res = {"picked": picked, "opened": opened}
-    global LAST_OPENED
+        LAST_OPENED = float(opened or 0.0)
+        s = [v for sc, v in picks if sc == 0]
+        t = [v for sc, v in picks if sc == 1]
+        return src_pts[s[:len(t)]].tolist(), tgt_pts[t[:len(s)]].tolist(), \
+            _join(note, _unmatched(len(s), len(t)))
     LAST_OPENED = float(res.get("opened") or 0.0)
     s, t, ns, nt = pair_up(res["picked"], int(len(si)))
-    if ns != nt:
-        note = note + (" " if note else "") + (f"{ns} points on the Source and {nt} on the Target: the last "
-                f"{abs(ns - nt)} unmatched pick{'s were' if abs(ns - nt) > 1 else ' was'} dropped.")
-    return src_pts[si[s]].tolist(), tgt_pts[ti[t]].tolist(), note
+    return src_pts[si[s]].tolist(), tgt_pts[ti[t]].tolist(), _join(note, _unmatched(ns, nt))
+
+
+def _unmatched(ns: int, nt: int) -> str:
+    if ns == nt:
+        return ""
+    k = abs(ns - nt)
+    return (f"{ns} points on the Source and {nt} on the Target: the last "
+            f"{k} unmatched pick{'s were' if k > 1 else ' was'} dropped.")
+
+
+def _join(a: str, b: str) -> str:
+    return f"{a} {b}" if a and b else a or b
 
 
 OPEN3D_BROKEN = ""  # why open3d could not run, once known: skip straight to the browser

@@ -96,6 +96,10 @@ def toggle(path): UI[_norm(path)] = 0.0 if UI.get(_norm(path)) else 1.0
 def un_press(path): UI[_norm(path)] = 0.0
 def update(*a): pass
 def message_ok(message="", title=""): MESSAGES.append(message)
+OK_CANCEL = [True]  # answers for message_ok_cancel, last one repeats
+def message_ok_cancel(message="", title=""):
+    MESSAGES.append(message)
+    return OK_CANCEL.pop(0) if len(OK_CANCEL) > 1 else OK_CANCEL[0]
 def set_notebar_text(text, progress=0.0): NOTEBAR.append(text)
 def zbrush_info(i): return 2027.0
 IMPORT_SETS_TOOL_PATH = False

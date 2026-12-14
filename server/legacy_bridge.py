@@ -62,15 +62,16 @@ def verbose() -> bool:
 OUT_OF_MEMORY = ("Out of memory: these scans are too large for the free memory on this PC. "
                  "Close other programs (or restart ZBrush) and try again, or use a lower "
                  "subdivision level or a decimated copy of the larger scan.")
-MAX_UNDO = 5
+MAX_UNDO = 20  # undo steps are the moves themselves, no mesh copies (see restore)
 
 # actions (request slot 3)
 A_PING, A_SET_SOURCE, A_SET_TARGET, A_SWAP, A_ADD_POINT, A_UNDO_POINT, A_CLEAR = range(1, 8)
 A_PREPARE, A_RUN, A_RESTORE, A_VERIFY, A_SELFTEST, A_STOP = 10, 11, 12, 13, 20, 99
+A_RESTORE_RUN, A_CLEANUP = 14, 15
 # modes (request slot 5)
 MODES = {1: "points", 2: "points_icp", 3: "icp", 4: "auto", 5: "pick", 6: "next"}
 # reply status (reply slot 2)
-S_DONE, S_ERROR, S_EXPORT, S_IMPORT, S_RETRY = 0, 1, 2, 3, 4
+S_DONE, S_ERROR, S_EXPORT, S_IMPORT, S_RETRY, S_CONFIRM = 0, 1, 2, 3, 4, 5
 
 TEXT_ENC = "mbcs" if os.name == "nt" else "utf-8"  # ZScript writes the ANSI code page
 _BAD_CHARS = '<>:"/\\|?*'
@@ -104,6 +105,41 @@ def _remove(*paths) -> None:
                 os.remove(p)
             except OSError:
                 pass
+
+
+def made_files(data: str) -> list:
+    """The files Z-ICP writes into a data folder, except import\\Merged.obj (a result).
+    Same list as Clean Up in the Python plugin."""
+    found = []
+    try:
+        names = os.listdir(data)
+    except OSError:
+        return found
+    for n in names:
+        low = n.lower()
+        if (low in ("target.obj", "target.goz", "source.obj", "source.goz", "source_check.obj",
+                    "verify.obj") or (low.startswith("merge_") and low.endswith((".obj", ".goz")))):
+            found.append(os.path.join(data, n))
+    for sub in ("import", "import_obj", "backups"):
+        for root, _dirs, files in os.walk(os.path.join(data, sub)):
+            for n in files:
+                if n.lower().endswith((".obj", ".goz")) and not (
+                        sub == "import" and root == os.path.join(data, sub) and n == "Merged.obj"):
+                    found.append(os.path.join(root, n))
+    return found
+
+
+def remove_empty_dirs(data: str) -> None:
+    for sub in ("backups", "import_obj", "import"):
+        for root, _dirs, _files in sorted(os.walk(os.path.join(data, sub)), reverse=True):
+            try:
+                os.rmdir(root)
+            except OSError:
+                pass
+    try:
+        os.rmdir(data)
+    except OSError:
+        pass
 
 
 def decode_slots(data: bytes, count: int, int_slots) -> list:
@@ -381,6 +417,10 @@ class Bridge:
             return self.run(r, text)
         if action == A_RESTORE:
             return self.restore()
+        if action == A_RESTORE_RUN:
+            return self.restore_run(r, text)
+        if action == A_CLEANUP:
+            return self.cleanup(text, bool(r[5]))
         if action == A_VERIFY:
             return self.verify()
         if action == A_SELFTEST:
@@ -497,7 +537,7 @@ class Bridge:
         st["pending"] = {"mode": "icp" if mode == "next" else mode, "init": init,
                          "candidate": candidate, "data": data, "goz": use_goz, "trial": trial,
                          "source_id": st["source_id"], "target_id": st["target_id"],
-                         "seq": self.seq, "time": time.time()}
+                         "reuse": bool(reuse_switch), "seq": self.seq, "time": time.time()}
         self.save()
         # with a trial, the message line carries the path of the extra OBJ export
         self.reply(S_EXPORT, alt, src_file, tgt_file, st["source_id"], st["target_id"], trial=trial,
@@ -599,21 +639,29 @@ class Bridge:
                     f"window open after {tm.get('window_open', 0):.1f} s more)" if tm.get("window_open") else "")
             return self.reply(S_DONE, n_txt + note + more + (when if verbose() else ""))
 
-        # the untouched export becomes the undo step, named after the SubTool
-        stamp = time.strftime("%Y%m%d_%H%M%S") + f"_{int(time.time() * 1000) % 1000:03d}"
-        bdir = os.path.join(data, "backups", stamp)
-        os.makedirs(bdir, exist_ok=True)
+        # The undo step is the move itself: Restore Source applies its inverse. A full copy of
+        # the untouched export (named after the SubTool) only with "backups": N in config.json.
+        step = {"file": None, "T": result["transform_internal"], "signs": result.get("signs"),
+                "data": data, "subtool_id": st["source_id"],
+                "src_points": [list(p) for p in st["src_points"]],
+                "auto": json.loads(json.dumps(st.get("auto")))}
         keep = src_alt if trial else src_file  # OBJ while binary export is unproven
-        backup = os.path.join(bdir, src_name + os.path.splitext(keep)[1])
-        os.replace(keep, backup)
-        if trial:
-            _remove(src_file)
-        st["undo"].append({"file": backup, "subtool_id": st["source_id"],
-                           "src_points": [list(p) for p in st["src_points"]],
-                           "auto": json.loads(json.dumps(st.get("auto")))})
-        while len(st["undo"]) > MAX_UNDO:
-            old = st["undo"].pop(0)
-            st.setdefault("trash", []).append(old["file"])
+        if self.keep_backups():
+            stamp = time.strftime("%Y%m%d_%H%M%S") + f"_{int(time.time() * 1000) % 1000:03d}"
+            bdir = os.path.join(data, "backups", stamp)
+            os.makedirs(bdir, exist_ok=True)
+            step["file"] = os.path.join(bdir, src_name + os.path.splitext(keep)[1])
+            os.replace(keep, step["file"])
+        _remove(src_file, src_alt)
+        st["undo"].append(step)
+        self.trim_undo()
+        # the Target export stays for Reuse Target, in the format in use only
+        for t_ext in (".obj", ".GoZ"):
+            t_path = os.path.join(data, "target" + t_ext)
+            if t_path != tgt_file or not pend.get("reuse", True):
+                _remove(t_path)
+                if t_path == tgt_file:
+                    st["target_file_ok"] = None
 
         T = result["transform_internal"]
         st["src_points"] = [apply4(T, p) for p in st["src_points"]]
@@ -766,25 +814,153 @@ class Bridge:
                            f"Points {int(r[16])}, bbox {'OK' if any(r[10:16]) else 'EMPTY'}, "
                            f"export scale {r[17]:.4g}.")
 
-    def restore(self) -> None:
+    @staticmethod
+    def _config_int(key: str, default: int, low: int) -> int:
+        try:
+            with open(CONFIG_PATH, encoding="utf-8") as f:
+                return max(low, int(json.load(f).get(key) or default))
+        except (OSError, ValueError, TypeError, AttributeError):
+            return default
+
+    def keep_backups(self) -> int:
+        return self._config_int("backups", 0, 0)
+
+    def trim_undo(self) -> None:
+        """At most MAX_UNDO steps; mesh copies only on the newest "backups" of them. A step
+        from before this version is only a file: once that goes, it and all older steps go."""
+        undo, trash = self.state["undo"], self.state.setdefault("trash", [])
+        while len(undo) > self._config_int("max_undo", MAX_UNDO, 1):
+            old = undo.pop(0)
+            if old.get("file"):
+                trash.append(old["file"])
+        keep = self.keep_backups()
+        for k in range(len(undo) - 1, -1, -1):
+            step = undo[k]
+            if step.get("file") and len(undo) - 1 - k >= keep:
+                trash.append(step["file"])
+                step["file"] = None
+                if "T" not in step:
+                    trash.extend(o["file"] for o in undo[:k] if o.get("file"))
+                    del undo[:k + 1]
+                    break
+
+    def _step_done(self, step) -> None:
         st = self.state
-        if not st["undo"]:
-            raise UserError("Nothing to restore.")
-        step = st["undo"].pop()
-        if not os.path.isfile(step["file"]):
-            self.save()
-            raise UserError("The backup file is gone.")
+        st["undo"].pop()
         if "auto" in step:
             st["auto"] = step["auto"]
         if step["subtool_id"] == st["source_id"]:
             st["src_points"] = step.get("src_points", [])
         elif step["subtool_id"] == st["target_id"]:  # roles were swapped since
             st["tgt_points"] = step.get("src_points", [])
-        st.setdefault("trash", []).append(step["file"])
+
+    def restore(self) -> None:
+        st = self.state
+        if not st["undo"]:
+            raise UserError("Nothing to restore.")
+        step = st["undo"][-1]
+        if step.get("file") and os.path.isfile(step["file"]):
+            self._step_done(step)
+            st.setdefault("trash", []).append(step["file"])
+            self.save()
+            return self.reply(S_IMPORT, ("" if verbose() else QUIET) +
+                              "SubTool restored to its position before the last alignment.",
+                              step["file"], "", step["subtool_id"])
+        if "T" not in step:
+            st["undo"].pop()
+            self.save()
+            raise UserError("The backup file is gone.")
+        # no copy: ZScript exports the Source as it is now (A_RESTORE_RUN), the helper moves
+        # it back. The message is for a plugin loaded from an older version, which shows it.
+        data = step.get("data") or ""
+        if not (data and os.path.isdir(data) and self._writable(data)):
+            data = self.dir
+        goz = st.get("goz") or {}
+        ext = ".GoZ" if goz.get("ok") is True and not st.get("binary_was_off") else ".obj"
+        src_file = os.path.join(data, "source" + ext)
+        _remove(src_file)
+        st["restoring"] = {"file": src_file, "subtool_id": step["subtool_id"], "seq": self.seq}
+        self.save()
+        self.reply(S_EXPORT, "This Z-ICP Legacy plugin is older than its helper: run install.bat "
+                             "again, then ZScript > Load legacy\\build\\ZIcpLegacy.txt.",
+                   src_file, "", step["subtool_id"])
+
+    def restore_run(self, r: list, tool_path: str) -> None:
+        import icp_core
+
+        st = self.state
+        pend = st.pop("restoring", None)
+        if not pend or not st["undo"] or pend["subtool_id"] != int(r[43]):
+            self.save()
+            raise UserError("Restore Source was interrupted. Press it again.")
+        step = st["undo"][-1]
+        src_file = pend["file"]
+        if not os.path.isfile(src_file) or os.path.getsize(src_file) == 0:
+            self.save()
+            raise UserError(f"ZBrush did not write the Source export:\n{src_file}")
+        data = os.path.dirname(src_file)
+        os.makedirs(os.path.join(data, "import"), exist_ok=True)
+        out_file = os.path.join(data, "import", subtool_name(tool_path) + os.path.splitext(src_file)[1])
+        box = [float(v) for v in r[10:16]]
+        job = {"mode": "undo", "source_obj": src_file, "output_obj": out_file,
+               "source_bbox": box if any(box) else None,
+               "source_point_count": int(round(r[16])) or None,
+               "signs": step.get("signs"), "transform_internal": step["T"],
+               "sign_rel": (st.get("goz") or {}).get("sign_rel") or [1, 1, 1]}
+        try:
+            result = icp_core.run_undo(job, lambda f, t: self.progress(f, f"Z-ICP: {t}"))
+        except icp_core.AlignError as e:
+            self.save()
+            raise UserError(str(e))
+        finally:
+            _remove(src_file)
+        self._step_done(step)
+        st.setdefault("trash", []).append(out_file)  # imported by ZBrush right after this
         self.save()
         self.reply(S_IMPORT, ("" if verbose() else QUIET) +
                    "SubTool restored to its position before the last alignment.",
-                   step["file"], "", step["subtool_id"])
+                   out_file, "", step["subtool_id"],
+                   expected_points=int(result.get("source_points_count") or 0))
+
+    def cleanup(self, tool_path: str, confirmed: bool) -> None:
+        """Clean Up: asks first (S_CONFIRM), deletes when pressed OK."""
+        data = self.data_dir(tool_path)
+        files = made_files(data)
+        if not files:
+            remove_empty_dirs(data)
+            return self.reply(S_DONE, f"Nothing to clean up in {data}")
+        size = 0
+        for f in files:
+            try:
+                size += os.path.getsize(f)
+            except OSError:
+                pass
+        mb = size / 1e6
+        if not confirmed:
+            return self.reply(S_CONFIRM, f"Delete {len(files)} file{'s' if len(files) != 1 else ''} "
+                                         f"({mb:,.0f} MB) that Z-ICP wrote to {data}? The Target is "
+                                         "exported again on the next run and Restore Source keeps "
+                                         "working. import\\Merged.obj is kept.")
+        gone = set()
+        for f in files:
+            try:
+                os.remove(f)
+                gone.add(f)
+            except OSError:
+                pass
+        remove_empty_dirs(data)
+        st = self.state
+        st["target_file_ok"] = None
+        undo = st["undo"]
+        for k in range(len(undo) - 1, -1, -1):
+            f = undo[k].get("file")
+            if f and (f in gone or not os.path.isfile(f)):
+                undo[k]["file"] = None
+                if "T" not in undo[k]:
+                    del undo[:k + 1]
+                    break
+        self.save()
+        self.reply(S_DONE, ("" if verbose() else QUIET) + f"Cleaned up, {mb:,.0f} MB freed.")
 
 
 # ----------------------------------------------------------------------------------------

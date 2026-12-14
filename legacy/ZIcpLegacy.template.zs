@@ -517,13 +517,51 @@
 	[RoutineCall, zBegin, 12]
 	[VarSet, zNoLaunch, 0]
 	[RoutineCall, zSend]
+	// no backup copy (the usual case): export the Source as it is now, the helper moves it
+	// back by the inverse of the last alignment and sends it to import
+	[If, zStatus == 2,
+		[VarSet, zSIdx, [SubToolLocate, zId1]]
+		[If, zSIdx < 0,
+			[VarSet, zStatus, 1]
+			[VarSet, zMsg, "The SubTool to restore is not in the active tool any more."]
+		, // else
+			[VarSet, zAlt, zPath1]
+			[RoutineCall, zBegin, 14]
+			[SubToolSelect, zSIdx]
+			[RoutineCall, zInfo, 10]
+			[NoteBar, "Z-ICP: exporting Source...", 0.05]
+			[RoutineCall, zExport, #zAlt]
+			[RoutineCall, zPutI, 43, zId1]
+			[VarSet, zTxt, [GetActiveToolPath]]
+			[RoutineCall, zSend]
+		]
+	]
 	[If, zStatus == 3,
 		[VarSet, zHasBox, 0]
-		[VarSet, zExpPts, 0]
 		[RoutineCall, zImport]
 	]
 	[SubToolSelect, zBack]
 	[RoutineCall, zShow]
+]
+
+// Clean Up: the helper says what it would delete, asks, and deletes on OK
+[RoutineDef, zCleanUp,
+	[RoutineCall, zBegin, 15]
+	[RoutineCall, zPut, 5, 0]
+	[VarSet, zTxt, [GetActiveToolPath]]
+	[VarSet, zNoLaunch, 0]
+	[RoutineCall, zSend]
+	[If, zStatus == 5,
+		[If, [MessageOKCancel, #zMsg, #zTitle] == 1,
+			[RoutineCall, zBegin, 15]
+			[RoutineCall, zPut, 5, 1]
+			[VarSet, zTxt, [GetActiveToolPath]]
+			[RoutineCall, zSend]
+			[RoutineCall, zShow]
+		]
+	, // else
+		[RoutineCall, zShow]
+	]
 ]
 
 [RoutineDef, zAddPoint,
@@ -602,7 +640,7 @@
 [IButton, "ZPlugin:Z-ICP Legacy:ICP Refine", "Refine the Source's current position with ICP (must already be roughly aligned).",
 	[RoutineCall, zAlign, 3]
 , 0, .5]
-[IButton, "ZPlugin:Z-ICP Legacy:Restore Source", "Put the Source back where it was before the last alignment (up to 5 steps).",
+[IButton, "ZPlugin:Z-ICP Legacy:Restore Source", "Put the Source back where it was before the last alignment (up to 20 steps).",
 	[RoutineCall, zRestore]
 , 0, .5]
 
@@ -623,7 +661,10 @@
 , 0, .5]
 [IButton, "ZPlugin:Z-ICP Legacy:Self Test", "Write what the plugin reads from ZBrush to work\legacy\selftest.txt (for bug reports).",
 	[RoutineCall, zSelfTest]
-, 0, 1]
+, 0, .5]
+[IButton, "ZPlugin:Z-ICP Legacy:Clean Up", "Delete the exports Z-ICP keeps in the Z-ICP folder next to this ZTL (Target copy for Reuse Target, leftovers, backups). Asks first. Restore Source keeps working.",
+	[RoutineCall, zCleanUp]
+, 0, .5]
 [IButton, "ZPlugin:Z-ICP Legacy:Stop Helper", "Stop the helper now (it also stops by itself after ZBrush closes).",
 	[RoutineCall, zBegin, 99]
 	[VarSet, zNoLaunch, 1]

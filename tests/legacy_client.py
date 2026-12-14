@@ -219,10 +219,40 @@ class Client:
         back = zbc.ACTIVE
         self.begin(lb.A_RESTORE)
         status, p1, p2, msg, s = self.send()
+        if status == lb.S_EXPORT:  # no backup copy: export the Source, the helper moves it back
+            ids = [st.id for st in zbc.SUBTOOLS]
+            if s[3] not in ids:
+                status, msg = 1, "The SubTool to restore is not in the active tool any more."
+            else:
+                sid, path = s[3], p1
+                self.begin(lb.A_RESTORE_RUN)
+                zbc.select_subtool(ids.index(sid)); self._info(10)
+                self._export(path)
+                self.slots[43] = sid
+                self.txt = zbc.get_active_tool_path()
+                status, p1, p2, msg, s = self.send()
         if status == lb.S_IMPORT:
             self._import(p1, s)
         zbc.select_subtool(back)
         self.show(status, msg)
+        return status
+
+    def cleanup(self, ok=True):
+        """zCleanUp: the helper asks (S_CONFIRM), MessageOKCancel, then the real request."""
+        self.begin(lb.A_CLEANUP)
+        self.put(5, 0)
+        self.txt = zbc.get_active_tool_path()
+        status, _, _, msg, _ = self.send()
+        if status == lb.S_CONFIRM:
+            self.messages.append(msg)
+            if ok:
+                self.begin(lb.A_CLEANUP)
+                self.put(5, 1)
+                self.txt = zbc.get_active_tool_path()
+                status, _, _, msg, _ = self.send()
+                self.show(status, msg)
+        else:
+            self.show(status, msg)
         return status
 
     def stop(self):

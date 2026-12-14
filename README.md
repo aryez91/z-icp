@@ -26,11 +26,14 @@ Features:
 - **Windows** (the installer and helper scripts are `.bat` files).
 - **ZBrush 2026 or 2027**, which have Python scripting. For **ZBrush 2021 to 2025** use
   [Z-ICP Legacy](#zbrush-2021-to-2025-z-icp-legacy) (a ZScript version, test stage).
-- **Python 3.10 to 3.14, 64-bit** (3.12 recommended). If you don't have one, `install.bat`
-  offers to install Python 3.12 for your user (no admin, other versions untouched). This runs the alignment server; ZBrush's own Python has no numpy. The
-  installer puts numpy, scipy and open3d into a private environment inside this folder, so
-  your other Python setups are not touched.
-- About 1 GB of disk for that environment, plus room for exports of your scans.
+- **No Python of your own needed.** Z-ICP brings its own: `install.bat` downloads Python
+  3.12.10 from python.org's official package (about 15 MB, checked against a fixed checksum)
+  into `server\python`, and builds numpy, scipy and open3d at fixed, tested versions from it.
+  Any Python you already have (any version, or none) is never used or changed, nothing is
+  installed for Windows and PATH stays as it is. ZBrush's own Python has no numpy, so this
+  runs the alignment server.
+- An internet connection while `install.bat` runs, and about 1 GB of disk for that
+  environment, plus room for exports of your scans.
 
 ## Video tutorial
 
@@ -45,8 +48,8 @@ Setup and a full walkthrough, from install to an aligned scan:
    Z-ICP writes its Python environment, settings and logs into its own folder, and Windows
    blocks that there without admin rights.
 2. Double-click **`install.bat`**. It:
-   - finds a Python that open3d supports (or offers to install 3.12) and builds a Python
-     environment in `server\.venv` with numpy, scipy and open3d,
+   - sets up Z-ICP's own Python 3.12 in `server\python` (downloaded once) and builds a
+     Python environment in `server\.venv` with numpy, scipy and open3d,
    - writes `config.json` (which Python the plugin should start the server with),
    - runs `enable_autoload.bat`, which adds the `plugin` folder to the user environment
      variable `ZBRUSH_PLUGIN_PATH` so ZBrush 2026+ loads the plugin at startup,
@@ -64,7 +67,7 @@ background (localhost only) and stops by itself a few seconds after ZBrush close
 
 No need to reinstall. In ZBrush press **Stop Server** and close ZBrush, then unzip the new
 version over your existing folder and let it replace the files. Your Python environment
-(`server\.venv`), `config.json` and `work\` are not in the zip, so they stay. Run `install.bat`
+(`server\python`, `server\.venv`), `config.json` and `work\` are not in the zip, so they stay. Run `install.bat`
 again only when the release notes say the requirements changed, or, for Z-ICP Legacy, when
 they say the Legacy ZScript changed: then run `install.bat`, load
 `legacy\build\ZIcpLegacy.txt` again in ZBrush, and rerun `copy_to_zbrush.bat` if you use it.
@@ -72,7 +75,7 @@ they say the Legacy ZScript changed: then run `install.bat`, load
 ### Uninstall
 
 Run `disable_autoload.bat` (it removes only the Z-ICP folder from `ZBRUSH_PLUGIN_PATH`),
-then delete the folder. Z-ICP Legacy: also delete `ZIcpLegacy.zsc` and `ZIcpLegacy.txt` from
+then delete the folder (Z-ICP's own Python is inside it, so it goes too). Z-ICP Legacy: also delete `ZIcpLegacy.zsc` and `ZIcpLegacy.txt` from
 the `ZPlugs64` folders `copy_to_zbrush.bat` copied them to.
 
 ## Quick start
@@ -94,7 +97,7 @@ top of ZBrush says what to do next.
 ZBrush before 2026 has no Python, so these versions get **Z-ICP Legacy**, a ZScript plugin
 with the same alignment. **Test stage:** please report how it works in your ZBrush version.
 
-Install (needs the same Python as above):
+Install (Z-ICP's own Python, as above; nothing else to install):
 
 1. Unpack Z-ICP somewhere permanent (not `Program Files`) and run **`install.bat`**.
 2. In ZBrush: **ZScript > Load** > `legacy\build\ZIcpLegacy.txt` (this also compiles it).
@@ -287,9 +290,12 @@ in. That folder stays small:
   Check that the folder path has no unusual characters, or load the plugin by hand.
 - **"Server did not come up"**: run `start_server.bat` and read its output. Usually the
   Python environment is missing or broken: run `install.bat` again.
-- **`install.bat` finds no usable Python**: open3d needs 64-bit Python 3.10 to 3.14. Let it
-  install Python 3.12, or install 64-bit Python 3.12 yourself next to your other versions and
-  run `install.bat` again; it finds it by itself.
+- **`install.bat` cannot set up Z-ICP's own Python**: it downloads
+  `https://api.nuget.org/v3-flatcontainer/python/3.12.10/python.3.12.10.nupkg` once. Without
+  internet access (or if a firewall blocks it), download that file on another PC, put it next
+  to `install.bat` and run `install.bat` again.
+- **Moved the Z-ICP folder?** Run `install.bat` again: it rebuilds the environment for the
+  new place.
 - **"Picked points do not lie on the mesh"**: the action line did not start on the surface,
   or the SubTool was not the active one when the point was added.
 - **Mesh jumps or rescales after import**: **Restore Source**, then run **Self Test**.

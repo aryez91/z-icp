@@ -749,9 +749,40 @@ def _run_pick(src, tgt, Vs, Vt, signs, sign_source, prog, t_start, timing=None) 
             "seconds": round(time.time() - t_start, 2)}
 
 
+def run_undo(job: dict, progress=None) -> dict:
+    """Restore Source without a backup file: moves the Source back by the inverse of the
+    alignment's own transform (``transform_internal`` of that run). Only the Source is read."""
+    t_start = time.time()
+    if progress:
+        progress(0.1, "Reading source mesh")
+    src = load_mesh(job["source_obj"])
+    want = job.get("source_point_count")
+    if want and int(want) != src.count:
+        raise AlignError(
+            f"Source: ZBrush reports {int(want)} points but the export has {src.count}. "
+            "Part of the SubTool is probably hidden - show everything and try again.")
+    rel = np.ones(3)
+    if isinstance(src, GozFile):
+        rel = np.asarray(job.get("sign_rel") or [1, 1, 1], dtype=np.float64)
+    signs = tuple(float(x) * float(r) for x, r in zip(job.get("signs") or DEFAULT_SIGNS, rel))
+    Ms = calibrate(_bbox(src.verts), job.get("source_bbox"), signs)
+    T = np.linalg.inv(np.asarray(job["transform_internal"], dtype=np.float64))
+    if progress:
+        progress(0.6, "Writing restored mesh")
+    Vn = apply(T, Ms.to_internal(src.verts))
+    src.write(job["output_obj"], Ms.to_export(Vn))
+    if progress:
+        progress(1.0, "Done")
+    return {"mode": "undo", "output_obj": job["output_obj"], "transform_internal": T.tolist(),
+            "expected_bbox": np.concatenate((Vn.min(axis=0), Vn.max(axis=0))).tolist(),
+            "source_points_count": src.count, "seconds": round(time.time() - t_start, 2)}
+
+
 def run_alignment(job: dict, progress=None) -> dict:
     if job.get("mode") == "merge":
         return run_merge(job, progress)
+    if job.get("mode") == "undo":
+        return run_undo(job, progress)
     t_start = time.time()
 
     def prog(frac, text):

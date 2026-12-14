@@ -17,7 +17,7 @@ Features:
   scanner captured poorly) and Z-ICP aligns on the clean surface.
 - **Merge**: screened Poisson fusion of several aligned SubTools into a new SubTool.
 - Only vertex positions are changed, so topology, polypaint, masks and SubTool names survive.
-- **Restore Source** undoes the last alignments (5 levels).
+- **Restore Source** undoes the last alignments (20 levels), without keeping copies of your scans.
 
 ![Z-ICP in action: set Target and Source, pick point pairs in the 3D view, Points + ICP](docs/demo.gif)
 
@@ -166,7 +166,8 @@ Both scans must be SubTools of the same tool, in Edit mode, with nothing hidden.
 3. **Allow Scale** (on by default) lets the point pairs and ICP fix a size difference. Turn it
    off if the scans must keep their size.
 4. **Points + ICP** does the lot. Or **Align Points** first, then **ICP Refine** (repeatable).
-5. **Restore Source** steps back (5 levels).
+5. **Restore Source** steps back (20 levels). It moves the Source back by the reverse of each
+   alignment, so anything you sculpted on it since is kept.
 
 **Auto Align** needs no point pairs: it finds the Source's pose on the Target by itself and
 then runs ICP. Its search is rigid (no scaling), so both scans must already be at roughly the
@@ -258,7 +259,19 @@ run_tests.bat            run the test suite
 
 Created at run time (not part of the download): `config.json`, `server\.venv\`, `work\`
 (logs, state, small exchange files) and a `Z-ICP` data folder next to each ZTL you align
-in (exports and backups; safe to delete when you are done).
+in. That folder stays small:
+
+- During a run it holds the exports of the Source and Target. The Source export and the
+  aligned mesh are deleted as soon as ZBrush has imported the result.
+- The Target export stays (one file, in the format in use) so **Reuse Target** can skip
+  exporting it again. With Reuse Target off it is deleted too.
+- No backup copies: **Restore Source** only needs the move it undoes. A copy is kept only
+  when ZBrush's import of the result looks wrong (2026+ plugin), so Restore can bring back
+  the exact mesh. To keep copies anyway, add `"backups": 3` (copies for the last 3
+  alignments) to `config.json`. `"max_undo"` sets the number of Restore steps (default 20).
+- `import\Merged.obj` is the last Merge result, in real-world units.
+- **Clean Up** (in the Help section) deletes everything above except `Merged.obj`, after
+  asking. Restore Source keeps working. Deleting the whole folder by hand is safe too.
 
 ## Troubleshooting
 

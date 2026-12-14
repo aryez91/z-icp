@@ -150,9 +150,12 @@ STATE = {"source_id": None, "target_id": None, "src_points": [], "tgt_points": [
          "signs": None, "undo": [], "goz": {"ok": None, "sign_rel": [1, 1, 1]},
          "target_cache": None}
 STATE.update(_load_json(STATE_FILE, {}))
-CONFIG = {"port": 8765, "python": "", "work_dir": "", "max_undo": 5}
+CONFIG = {"port": 8765, "python": "", "work_dir": "", "max_undo": 20, "backups": 0}
 CONFIG.update(_load_json(CONFIG_FILE, {}))
-MAX_UNDO = max(1, int(CONFIG.get("max_undo") or 5))
+MAX_UNDO = max(1, int(CONFIG.get("max_undo") or 20))
+# Restore Source moves the Source back by the inverse of each alignment, so it needs no copy
+# of the mesh. "backups": N in config.json also keeps a full copy for the last N alignments.
+KEEP_BACKUPS = max(0, int(CONFIG.get("backups") or 0))
 
 
 def _verbose() -> bool:
@@ -328,6 +331,49 @@ def _remove(*paths) -> None:
     for p in paths:
         if p:
             _try(lambda p=p: os.remove(p))
+
+
+def _drop_file(path) -> None:
+    """Removes a file and the folders it leaves empty, up to the data folder."""
+    if not path:
+        return
+    _remove(path)
+    d = os.path.dirname(path)
+    for _ in range(2):  # backups\<stamp>, then backups
+        if not _try(lambda d=d: os.rmdir(d) or True, False):
+            break
+        d = os.path.dirname(d)
+
+
+def _trim_undo() -> None:
+    """At most MAX_UNDO steps, and mesh copies only on the newest KEEP_BACKUPS of them (plus
+    the newest step when its import looked wrong). A step from before 1.5 is only a file:
+    once its file goes, it and every older step go too."""
+    undo = STATE["undo"]
+    while len(undo) > MAX_UNDO:
+        _drop_file(undo.pop(0).get("file"))
+    for k in range(len(undo) - 1, -1, -1):
+        step, age = undo[k], len(undo) - 1 - k
+        if step.get("file") and age >= KEEP_BACKUPS and not (age == 0 and step.get("problem")):
+            _drop_file(step["file"])
+            step["file"] = None
+            if "T" not in step:
+                for old in undo[:k]:
+                    _drop_file(old.get("file"))
+                del undo[:k + 1]
+                break
+
+
+def _forget_other_target(data: str, keep: str) -> None:
+    """The Target export is kept for Reuse Target, but only in the format in use now; with
+    Reuse Target off it is not kept at all."""
+    for ext in (".obj", ".GoZ"):
+        path = os.path.join(data, "target" + ext)
+        if os.path.normcase(path) != os.path.normcase(keep) or not _switch("Reuse Target"):
+            if os.path.isfile(path):
+                _remove(path)
+                if os.path.normcase(path) == os.path.normcase(keep):
+                    STATE["target_cache"] = None
 
 
 def _import_over(index: int, path: str) -> None:
@@ -595,29 +641,25 @@ def _align(mode: str, force_obj: bool = False, init=None, candidate=None):
     try:
         result = _run_job(job)
     except ServerError as e:
+        _remove(src_file, src_alt)
         if use_goz and e.code == "goz_unsupported":
             _disable_goz(str(e))
             return _align(mode, True, init, candidate)
+        raise
+    except Exception:
+        _remove(src_file, src_alt)
         raise
     _log("result:", {k: v for k, v in result.items() if k not in ("sign_scores",)})
     t_solve = time.time()
     if mode == "pick":
         return _store_picks(result, src_file, src_alt, restore_idx)
 
-    # keep the untouched export as the undo step (as OBJ while GoZ is still unproven), named
-    # after the SubTool so restoring it does not rename the SubTool either
-    keep = src_alt if trial else src_file
-    bdir = os.path.join(data, "backups", stamp)
-    os.makedirs(bdir, exist_ok=True)
-    backup = os.path.join(bdir, src_name + os.path.splitext(keep)[1])
-    os.replace(keep, backup)  # a move: the export is redone on every run anyway
-    STATE["undo"].append({"file": backup, "subtool_id": STATE["source_id"],
-                          "src_points": [list(p) for p in STATE["src_points"]],
-                          "auto": json.loads(json.dumps(STATE.get("auto")))})
-    while len(STATE["undo"]) > MAX_UNDO:
-        old = STATE["undo"].pop(0)
-        _remove(old["file"])
-        _try(lambda: os.rmdir(os.path.dirname(old["file"])))
+    # the undo step: the move itself (Restore Source applies its inverse), no mesh copy
+    step = {"file": None, "T": result["transform_internal"], "signs": result.get("signs"),
+            "data": data, "subtool_id": STATE["source_id"],
+            "src_points": [list(p) for p in STATE["src_points"]],
+            "auto": json.loads(json.dumps(STATE.get("auto")))}
+    STATE["undo"].append(step)
 
     _status(f"{TITLE}: importing aligned Source...", 0.95)
     _import_over(src_idx, out_file)
@@ -636,6 +678,19 @@ def _align(mode: str, force_obj: bool = False, init=None, candidate=None):
             if _verbose():
                 note = "\n\nBinary export checked against OBJ: OK. Later runs will be faster."
     _remove(out_file, out_alt)  # only needed for the import; scans make these big
+    # A full copy of the untouched export is kept only when asked for ("backups" in
+    # config.json) or when the import looks wrong: undoing a move cannot repair a mesh
+    # that ZBrush changed on import. Named after the SubTool so restoring keeps its name.
+    keep = src_alt if trial else src_file
+    if (KEEP_BACKUPS or problem) and os.path.isfile(keep):
+        bdir = os.path.join(data, "backups", stamp)
+        os.makedirs(bdir, exist_ok=True)
+        step["file"] = os.path.join(bdir, src_name + os.path.splitext(keep)[1])
+        step["problem"] = bool(problem)
+        os.replace(keep, step["file"])
+    _remove(src_file, src_alt)
+    _trim_undo()
+    _forget_other_target(data, tgt_file)
     warn = ""
     if problem:
         warn = (f"\n\nWARNING: after import {problem}. ZBrush may have changed the mesh on "
@@ -1083,21 +1138,64 @@ def on_merge(sender: str) -> None:
     zbc.message_ok("\n".join(lines) + warn, TITLE)
 
 
+def _restore_by_move(step: dict, idx: int, force_obj: bool = False) -> None:
+    """Restore Source without a backup file: export the Source as it is now, let the server
+    move it back by the inverse of that alignment, import the result."""
+    _start_server()
+    goz = STATE.get("goz") or {}
+    use_goz = not force_obj and _switch("Binary Export") and goz.get("ok") is True
+    ext = ".GoZ" if use_goz else ".obj"
+    data = step.get("data")
+    if not (data and os.path.isdir(data) and _writable_dir(data)):
+        data = _data_dir()
+    info = _subtool_info(idx)
+    name = _subtool_name()
+    os.makedirs(os.path.join(data, "import"), exist_ok=True)
+    src_file = os.path.join(data, "source" + ext)
+    out_file = os.path.join(data, "import", name + ext)
+    _status(f"{TITLE}: exporting Source...", 0.05)
+    try:
+        _export_active(src_file)
+    except GozProblem as e:
+        _disable_goz(str(e))
+        return _restore_by_move(step, idx, True)
+    job = {"mode": "undo", "source_obj": src_file, "output_obj": out_file,
+           "source_bbox": info["bbox"], "source_point_count": info["points"],
+           "signs": step.get("signs"), "sign_rel": goz.get("sign_rel") if use_goz else None,
+           "transform_internal": step["T"]}
+    try:
+        result = _run_job(job)
+    finally:
+        _remove(src_file)
+    _status(f"{TITLE}: importing restored Source...", 0.95)
+    try:
+        _import_over(idx, out_file)
+    finally:
+        _remove(out_file)
+    problem = _import_error(step["subtool_id"], info["points"], result.get("expected_bbox"))
+    if problem:
+        _log("restore import problem:", problem)
+        zbc.message_ok(f"WARNING: after Restore Source {problem}. Check the Source "
+                       "SubTool before you go on.", TITLE)
+
+
 @_guard
 def on_restore(sender: str) -> None:
     if not STATE["undo"]:
         raise UserError("Nothing to restore.")
     step = STATE["undo"][-1]
-    if not os.path.isfile(step["file"]):
+    if "T" not in step and not (step.get("file") and os.path.isfile(step["file"])):
         STATE["undo"].pop()
         _save_state()
         raise UserError("The backup file is gone.")
     idx = _index_of(step["subtool_id"], "Source")
     back = int(zbc.get_active_subtool_index())
-    _import_over(idx, step["file"])
+    if step.get("file") and os.path.isfile(step["file"]):
+        _import_over(idx, step["file"])
+    else:
+        _restore_by_move(step, idx)
     STATE["undo"].pop()
-    _remove(step["file"])
-    _try(lambda: os.rmdir(os.path.dirname(step["file"])))
+    _drop_file(step.get("file"))
     if "auto" in step:
         STATE["auto"] = step["auto"]
     if step["subtool_id"] == STATE["source_id"]:
@@ -1110,6 +1208,66 @@ def on_restore(sender: str) -> None:
     if _verbose():
         zbc.message_ok("SubTool restored to its position before the last alignment.", TITLE)
     return f"{TITLE}: Source restored to its position before the last alignment."
+
+
+def _made_files(data: str) -> list:
+    """The files Z-ICP writes into a data folder, except import\Merged.obj (a result)."""
+    found = []
+    try:
+        names = os.listdir(data)
+    except OSError:
+        return found
+    for n in names:
+        low = n.lower()
+        if (low in ("target.obj", "target.goz", "source.obj", "source.goz", "source_check.obj",
+                    "verify.obj") or (low.startswith("merge_") and low.endswith((".obj", ".goz")))):
+            found.append(os.path.join(data, n))
+    for sub in ("import", "import_obj", "backups"):
+        for root, _dirs, files in os.walk(os.path.join(data, sub)):
+            for n in files:
+                if n.lower().endswith((".obj", ".goz")) and not (
+                        sub == "import" and root == os.path.join(data, sub) and n == "Merged.obj"):
+                    found.append(os.path.join(root, n))
+    return found
+
+
+def _remove_empty_dirs(data: str) -> None:
+    for sub in ("backups", "import_obj", "import"):
+        for root, _dirs, _files in sorted(os.walk(os.path.join(data, sub)), reverse=True):
+            _try(lambda r=root: os.rmdir(r))
+    _try(lambda: os.rmdir(data))
+
+
+@_guard
+def on_cleanup(sender: str):
+    data = _data_dir()
+    files = _made_files(data)
+    if not files:
+        _remove_empty_dirs(data)
+        zbc.message_ok(f"Nothing to clean up in\n{data}", TITLE)
+        return ""
+    mb = sum(_try(lambda f=f: os.path.getsize(f), 0) for f in files) / 1e6
+    if not zbc.message_ok_cancel(
+            f"Delete {len(files)} file{'s' if len(files) != 1 else ''} ({mb:,.0f} MB) that "
+            f"Z-ICP wrote to\n{data}\n\nThe Target is simply exported again on the next run, "
+            "and Restore Source keeps working. import\\Merged.obj is kept.", TITLE):
+        return ""
+    gone = set()
+    for f in files:
+        if _try(lambda f=f: os.remove(f) or True, False):
+            gone.add(os.path.normcase(f))
+    _remove_empty_dirs(data)
+    STATE["target_cache"] = None
+    undo = STATE["undo"]
+    for k in range(len(undo) - 1, -1, -1):
+        f = undo[k].get("file")
+        if f and (os.path.normcase(f) in gone or not os.path.isfile(f)):
+            undo[k]["file"] = None
+            if "T" not in undo[k]:  # a step from an older version: nothing left to restore
+                del undo[:k + 1]
+                break
+    _save_state()
+    return f"{TITLE}: cleaned up, {mb:,.0f} MB freed."
 
 
 @_guard
@@ -1296,7 +1454,10 @@ def build_ui() -> None:
     button("Start Server", "Start the local alignment server (done automatically when needed).",
            on_start_server, 0.5)
     button("Stop Server", "Stop the local alignment server.", on_stop_server, 0.5)
-    button("Self Test", "Write a diagnostics report to work/selftest.txt.", on_self_test)
+    button("Self Test", "Write a diagnostics report to work/selftest.txt.", on_self_test, 0.5)
+    button("Clean Up", "Delete the exports Z-ICP keeps in the Z-ICP folder next to this ZTL "
+                       "(the Target copy for Reuse Target, leftovers, backups). Asks first. "
+                       "Restore Source keeps working.", on_cleanup, 0.5)
     _ui("refresh counters", _refresh_counts)
     _status(f"{TITLE} {__version__} ready.   {_try(_next_step, '')}")
     _log(f"Z-ICP {__version__} loaded")

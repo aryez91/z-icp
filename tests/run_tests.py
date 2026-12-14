@@ -454,7 +454,8 @@ def test_plugin_end_to_end(tmp):
         data = os.path.join(tooldir, "Z-ICP")
         names = [st.name for st in zbc.SUBTOOLS]
         check("e2e: SubTool names kept after alignment", names == ["Head_scan", "Head_photogrammetry"], repr(names))
-        check("e2e: data folder next to the ZTL", os.path.isdir(os.path.join(data, "backups"))
+        check("e2e: data folder next to the ZTL holds only the Target kept for reuse",
+              sorted(os.listdir(data)) == ["import", "target.GoZ"]
               and not os.listdir(os.path.join(data, "import")), repr(os.listdir(data)))
         # ZBrush reports the imported file as the tool path afterwards: no nested data folders
         zbc.IMPORT_SETS_TOOL_PATH = True
@@ -469,7 +470,8 @@ def test_plugin_end_to_end(tmp):
             zbc.click("Restore Source")
         zbc.click("Restore Source")
         check("e2e: name kept after restore", zbc.SUBTOOLS[1].name == "Head_photogrammetry"
-              and not os.listdir(os.path.join(data, "backups")))
+              and not os.path.exists(os.path.join(data, "backups"))
+              and not os.listdir(os.path.join(data, "import")), repr(os.listdir(data)))
         zbc.select_subtool(0); zbc.click("Add To Merge")
         zbc.select_subtool(1); zbc.click("Add To Merge")
         zbc.set(plugin._item("Merge Depth"), 8)
@@ -480,6 +482,49 @@ def test_plugin_end_to_end(tmp):
         check("e2e: merge leaves only Merged.obj behind",
               sorted(os.listdir(os.path.join(data, "import"))) == ["Merged.obj"]
               and not [f for f in os.listdir(data) if f.startswith("merge_")], repr(os.listdir(data)))
+
+        # 2k. small data folders: "backups" in config.json keeps mesh copies, Reuse Target off
+        # keeps no Target copy, Clean Up empties the folder and Restore Source still works
+        def backup_files():
+            return [f for r, _d, fs in os.walk(os.path.join(data, "backups")) for f in fs]
+        plugin.KEEP_BACKUPS = 1
+        truth, sp, tp = fresh(False, goz=okgoz)
+        pick(sp, tp, 5)
+        zbc.click("Points + ICP")
+        zbc.click("ICP Refine")
+        u = plugin.STATE["undo"]
+        check("e2e: backups=1 keeps one mesh copy", len(backup_files()) == 1
+              and u[-1]["file"] and os.path.isfile(u[-1]["file"]) and not u[-2]["file"],
+              repr(backup_files()))
+        plugin.KEEP_BACKUPS = 0
+        zbc.set(plugin._item("Reuse Target"), 0)
+        zbc.click("ICP Refine")
+        check("e2e: Reuse Target off keeps no Target copy, backups=0 none",
+              not [f for f in os.listdir(data) if f.startswith("target")] and not backup_files(),
+              repr(os.listdir(data)))
+        zbc.set(plugin._item("Reuse Target"), 1)
+        zbc.click("ICP Refine")
+        old = os.path.join(data, "backups", "old", "Head_photogrammetry.obj")  # from 1.4 or older
+        os.makedirs(os.path.dirname(old))
+        with open(old, "w") as f:
+            f.write("v 0 0 0\n")
+        u.insert(0, {"file": old, "subtool_id": u[0]["subtool_id"], "src_points": []})
+        zbc.OK_CANCEL[:] = [False]
+        zbc.click("Clean Up")
+        check("e2e: Clean Up asks first, Cancel keeps the files", "Delete 2 files" in last()
+              and os.path.isfile(old) and os.path.isfile(os.path.join(data, "target.GoZ")), repr(last()))
+        zbc.OK_CANCEL[:] = [True]
+        zbc.click("Clean Up")
+        check("e2e: Clean Up leaves only Merged.obj", os.listdir(data) == ["import"]
+              and os.listdir(os.path.join(data, "import")) == ["Merged.obj"]
+              and len(u) == 4 and plugin.STATE["target_cache"] is None,
+              f"{os.listdir(data)} {os.listdir(os.path.join(data, 'import'))} {len(u)} {plugin.STATE['target_cache']}")
+        for _ in range(4):
+            zbc.click("Restore Source")
+        check("e2e: Restore Source after Clean Up", err(truth) > 0.5 and not u
+              and not backup_files() and os.listdir(data) == ["import"], f"{err(truth):.4f} {u}")
+        zbc.click("Clean Up")
+        check("e2e: nothing left to clean up", "Nothing to clean up" in last(), repr(last()))
         zbc.TOOL_DIR = ""
 
         # 3. shared export mapping, ICP only, no picks, wrong flips saved: still correct
@@ -746,8 +791,9 @@ def test_legacy(tmp):
         e1 = err(truth)
         check("legacy: align points", e1 < 0.05 and "Pairs: 4" in c.messages[-1], f"{e1:.4f} {c.messages[-1]!r}")
         check("legacy: SubTool keeps its name", zbc.SUBTOOLS[1].name == "SubTool202")
-        check("legacy: data folder next to the ZTL",
-              os.path.isdir(os.path.join(zbc.TOOL_DIR, "Z-ICP", "backups")))
+        ldata = os.path.join(zbc.TOOL_DIR, "Z-ICP")
+        check("legacy: data folder next to the ZTL, only the Target kept",
+              sorted(os.listdir(ldata)) == ["import", "target.obj"], repr(os.listdir(ldata)))
         c.align(3)
         e2 = err(truth)
         check("legacy: ICP refine", e2 < 0.004 and "ICP:" in c.messages[-1] and "ZBrush export" in c.messages[-1], f"{e2:.5f} {c.messages[-1]!r}")
@@ -809,6 +855,36 @@ def test_legacy(tmp):
         n0 = len(zbc.EXPORTS)
         c.align(3)
         check("legacy: no reuse while masks matter", (101, "obj") in zbc.EXPORTS[n0:])
+        # small data folder: "backups" keeps mesh copies, Reuse Target off keeps no Target
+        # copy, Clean Up asks and empties the folder, Restore Source still works afterwards
+        def lbackups():
+            return [f for r_, _d, fs in os.walk(os.path.join(ldata, "backups")) for f in fs]
+        with open(cfg, "w") as f:
+            json.dump({"verbose": True, "backups": 1}, f)
+        c.align(3); c.align(3); c.simple(lb.A_PING)
+        check("legacy: backups=1 keeps one mesh copy", len(lbackups()) == 1, repr(lbackups()))
+        with open(cfg, "w") as f:
+            json.dump({"verbose": True}, f)
+        c.reuse = 0
+        c.align(3); c.simple(lb.A_PING)
+        c.reuse = 1
+        check("legacy: Reuse Target off keeps no Target copy, backups=0 none",
+              not [f for f in os.listdir(ldata) if f.startswith("target")] and not lbackups(),
+              repr(os.listdir(ldata)))
+        c.align(3)
+        c.cleanup(ok=False)
+        check("legacy: Clean Up asks first", "Delete 1 file" in c.messages[-1]
+              and os.path.isfile(os.path.join(ldata, "target.obj")), c.messages[-1])
+        c.cleanup()
+        check("legacy: Clean Up empties the data folder", not os.path.exists(ldata)
+              and "Cleaned up" in c.messages[-1], c.messages[-1])
+        e_before = err(truth)
+        c.restore()
+        check("legacy: Restore Source after Clean Up", err(truth) < 0.004 and abs(err(truth) - e_before) < 1e-3
+              and "restored" in c.messages[-1], f"{err(truth):.5f} {c.messages[-1]!r}")
+        c.simple(lb.A_PING)
+        c.cleanup()
+        check("legacy: nothing left to clean up", "Nothing to clean up" in c.messages[-1], c.messages[-1])
         zbc.select_subtool(1); c.simple(lb.A_UNDO_POINT)
         check("legacy: undo point", c.counts == (3, 4), str(c.counts))
         c.simple(lb.A_SWAP)

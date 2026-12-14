@@ -149,12 +149,18 @@ Both scans must be SubTools of the same tool, in Edit mode, with nothing hidden.
    on both scans. Either way:
    - **Pick In 3D View** (quickest): opens both scans side by side in their own window
      (Source left in orange, Target right in grey, both shown at the same size whatever their
-     real scale). Shift+click a spot on the Source, then the
-     same spot on the Target, and repeat. Shift+right-click removes the last pick. Close the
-     window and the pairs are stored. The window can open behind ZBrush; check the taskbar.
+     real scale). Shift+click a spot on the Source, then the same spot on the Target, and
+     repeat. Or pick several spots on one scan first, then the same ones on the other in the
+     same order. Each pair gets one number and one color on both scans, so you can see which
+     points belong together. Shift+right-click or Ctrl+Z removes the last pick. `S` or the
+     Shaded/Points button switches between shaded surfaces and points, `R` resets the view,
+     `+`/`-` change the point size. Press **Done** (or close the window) and the pairs are
+     stored. The window can open behind ZBrush; check the taskbar for the Z-ICP icon. To use
+     your own icon, replace `server\z-icp.ico`.
      On PCs where open3d cannot run (older CPUs without AVX, some virtual machines) the same
-     view opens in your **web browser** instead: pick the same way, then press **Done** (or
-     close the tab). Scans up to 1 million triangles show as shaded surfaces there (clicks
+     view opens in your **web browser** instead, with the same numbers and colors: pick the
+     same way, then press **Done** (or close the tab). The window needs a graphics card with
+     Vulkan (open3d 0.20) or OpenGL 4.1 (open3d 0.19); without it the browser view opens too. Scans up to 1 million triangles show as shaded surfaces there (clicks
      land on the surface), denser ones as points, which look solid at that density. `S` or the
      Shaded/Points button switches; a dense scan is loaded as a surface only when you ask. To always use the browser view, add `"picker": "browser"` to
      `config.json`.

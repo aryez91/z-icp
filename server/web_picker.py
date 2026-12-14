@@ -205,6 +205,12 @@ def _handler(s: _Session):
             self._send(json.dumps(obj).encode(), "application/json")
 
         def do_GET(self):
+            if urlparse(self.path).path == "/favicon.ico":  # the tab's icon: no token needed
+                ico = os.path.join(HERE, "z-icp.ico")
+                if not os.path.isfile(ico):
+                    return self.send_error(404)
+                with open(ico, "rb") as f:
+                    return self._send(f.read(), "image/x-icon")
             q = self._query()
             if q is None:
                 return

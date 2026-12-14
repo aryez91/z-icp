@@ -18,7 +18,6 @@
   #done:hover { background: #379a5f; }
   .lbl { position: fixed; pointer-events: none; font: 600 12px system-ui, sans-serif;
          padding: 0 4px; border-radius: 3px; transform: translate(6px, -18px); color: #111; }
-  .lbl.s { background: #ffb347; } .lbl.t { background: #7fd6ff; }
   #over { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
           background: rgba(20,20,22,.92); font-size: 18px; text-align: center; padding: 40px; }
   kbd { background: #444; border-radius: 3px; padding: 0 4px; }
@@ -28,7 +27,8 @@
 <canvas id="c"></canvas>
 <div id="bar">
   <div id="help"><b>Shift+click</b> a spot on the <b style="color:#ffb347">LEFT scan (Source)</b>, then the
-    same spot on the <b>RIGHT scan (Target)</b>. Repeat 3+ times. <kbd>Shift</kbd>+right-click or
+    same spot on the <b>RIGHT scan (Target)</b>, 3+ times. Or pick several on one scan, then the same ones on
+    the other in the same order: the same number and color is one pair. <kbd>Shift</kbd>+right-click or
     <kbd>Ctrl+Z</kbd> undoes.<br>Drag: rotate &middot; right-drag: pan &middot; wheel: zoom at the cursor
     &middot; double-click: centre there &middot; <kbd>R</kbd>: reset view &middot; <kbd>S</kbd>: shaded / points &middot; <kbd>+</kbd>/<kbd>-</kbd>: point size</div>
   <div id="status"></div>
@@ -46,6 +46,16 @@ const over = document.getElementById("over");
 const statusEl = document.getElementById("status");
 const viewBtn = document.getElementById("view");
 const COLORS = [[1.0, 0.55, 0.15], [0.72, 0.74, 0.78]];
+// one color per pair, the same as in the open3d window (PAIR_COLORS in picker.py):
+// pair 1 on the Source and pair 1 on the Target share a color and a number
+const PAIR_COLORS = ["#ff4d6d", "#3dd9ff", "#9dff4d", "#c77dff", "#ffe44d",
+                     "#6fa8ff", "#ff7cf0", "#2ee6a8", "#ffffff"];
+const pairHex = (k) => PAIR_COLORS[k % PAIR_COLORS.length];
+const pairRgb = (k) => [1, 3, 5].map(i => parseInt(pairHex(k).slice(i, i + 2), 16) / 255);
+function pairNumbers() {  // each pick's pair, from 0: the k-th pick on a scan is pair k
+  const cnt = [0, 0];
+  return picked.map(p => cnt[p[0]]++);
+}
 // per scan: {name, mode, can_shade, tris, data: {points: {...}, mesh: {...}}}
 // data = {idx: original vertex numbers, pos, nrm, tris, buffers}
 let gl, prog, mprog, scans = [], picked = [], finished = false, busy = false;
@@ -158,7 +168,8 @@ function draw() {
   });
   if (picked.length) {  // picks: always on top
     const mp = new Float32Array(picked.length * 3), mc = new Float32Array(picked.length * 3);
-    picked.forEach((p, k) => { mp.set(p.slice(2, 5), k * 3); mc.set(p[0] === 0 ? [1, 0.85, 0.2] : [0.3, 0.85, 1], k * 3); });
+    const pairs = pairNumbers();
+    picked.forEach((p, k) => { mp.set(p.slice(2, 5), k * 3); mc.set(pairRgb(pairs[k]), k * 3); });
     gl.disable(gl.DEPTH_TEST);
     gl.useProgram(mprog);
     for (let i = 0; i < 8; i++) gl.disableVertexAttribArray(i);
@@ -177,24 +188,27 @@ function draw() {
 let lbls = [];
 function labels(M) {
   lbls.forEach(e => e.remove()); lbls = [];
-  const cnt = [0, 0];
-  for (const p of picked) {
+  const pairs = pairNumbers();
+  picked.forEach((p, j) => {
     const [x, y, z] = p.slice(2, 5);
     const cw = M[3]*x + M[7]*y + M[11]*z + M[15];
-    if (cw <= 0) continue;
+    if (cw <= 0) return;
     const e = document.createElement("div");
-    e.className = "lbl " + (p[0] === 0 ? "s" : "t");
-    e.textContent = ++cnt[p[0]];
+    e.className = "lbl";
+    e.style.background = pairHex(pairs[j]);
+    e.textContent = pairs[j] + 1;
     e.style.left = (((M[0]*x + M[4]*y + M[8]*z + M[12]) / cw + 1) / 2 * cv.clientWidth) + "px";
     e.style.top = ((1 - (M[1]*x + M[5]*y + M[9]*z + M[13]) / cw) / 2 * cv.clientHeight) + "px";
     document.body.appendChild(e); lbls.push(e);
-  }
+  });
 }
 let flashTimer = 0, flashing = false;
 function updateStatus() {
   if (flashing) return;
   const s = picked.filter(p => p[0] === 0).length, t = picked.length - s;
-  statusEl.textContent = `Source ${s} · Target ${t}` + (Math.min(s, t) >= 3 ? "  ✓" : "");
+  statusEl.textContent = `Source ${s} · Target ${t}` + (s !== t
+    ? `  (next: point ${Math.min(s, t) + 1} on the ${s > t ? "Target" : "Source"})`
+    : s >= 3 ? "  ✓" : "");
 }
 function unflash() {
   clearTimeout(flashTimer); flashing = false;

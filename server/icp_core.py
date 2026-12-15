@@ -726,7 +726,8 @@ OUT_OF_MEMORY = ("Out of memory: these scans are too large for the free memory o
                  "subdivision level or a decimated copy of the larger scan.")
 
 
-def _run_pick(src, tgt, Vs, Vt, signs, sign_source, prog, t_start, timing=None) -> dict:
+def _run_pick(src, tgt, Vs, Vt, signs, sign_source, prog, t_start, timing=None,
+              work_dir=None) -> dict:
     """Opens the 3D window to pick point pairs; returns them in ZBrush's internal space."""
     import picker  # noqa: E402  (same folder; only needed here)
     prog(0.3, "Pick point pairs in the 3D window, then close it")
@@ -738,7 +739,7 @@ def _run_pick(src, tgt, Vs, Vt, signs, sign_source, prog, t_start, timing=None) 
         sf = src.faces() if hasattr(src, "faces") else None
         tf = tgt.faces() if hasattr(tgt, "faces") else None
         sp, tp, note = picker.pick_pairs(Vs, ns, Vt, nt, view_signs=DEFAULT_SIGNS,
-                                         src_faces=sf, tgt_faces=tf)
+                                         src_faces=sf, tgt_faces=tf, work_dir=work_dir)
         if picker.LAST_OPENED:
             timing["window_open"] = round(picker.LAST_OPENED - t0, 2)
     except picker.PickError as e:
@@ -880,8 +881,10 @@ def run_alignment(job: dict, progress=None) -> dict:
 
     Vs = Ms.to_internal(src.verts)
     if mode == "pick":
+        # the window's hand-over file goes next to the exports (the data folder), not to the
+        # system TEMP folder, which is usually on a small C: drive
         return _run_pick(src, tgt, Vs, Mt.to_internal(tgt.verts), signs, sign_source, prog,
-                         t_start, timing)
+                         t_start, timing, work_dir=os.path.dirname(os.path.abspath(job["source_obj"])))
     T = np.eye(4)
     result: dict = {"mode": mode}
 

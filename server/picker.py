@@ -52,7 +52,7 @@ def pair_up(picked):
 
 
 def pick_pairs(src_pts, src_nrm, tgt_pts, tgt_nrm, view_signs=(1.0, -1.0, -1.0),
-               timeout=3600.0, src_faces=None, tgt_faces=None):
+               timeout=3600.0, src_faces=None, tgt_faces=None, work_dir=None):
     """Shows both point sets side by side and returns the picked pairs as
     (source points, target points, note) in the coordinates given. With faces ((n, 3) or
     (n, 4), -1 = no 4th corner) the browser view draws shaded surfaces instead of points."""
@@ -72,7 +72,7 @@ def pick_pairs(src_pts, src_nrm, tgt_pts, tgt_nrm, view_signs=(1.0, -1.0, -1.0),
     res = None
     if not _browser_only():
         res, why = _open3d_window(src_pts, src_nrm, src_faces, si, tgt_pts, tgt_nrm, tgt_faces,
-                                  ti, view_signs, timeout)
+                                  ti, view_signs, timeout, work_dir)
         if res is None:  # open3d cannot run on this PC: same view in the web browser instead
             OPEN3D_BROKEN = why
             note = "(open3d cannot run on this PC, so the 3D view opened in your web browser.)"
@@ -127,13 +127,15 @@ def _shadeable(faces):
     return np.asarray(faces, np.int32)
 
 
-def _open3d_window(src, s_n, s_f, si, tgt, t_n, t_f, ti, view_signs, timeout):
+def _open3d_window(src, s_n, s_f, si, tgt, t_n, t_f, ti, view_signs, timeout, work_dir=None):
     """Runs the open3d window in its own process. Returns (result, "") when it ran, or
     (None, reason) when open3d cannot run here (fall back to the browser); raises PickError
     for other failures. result["picked"]: [(scan, vertex index), ...] in pick order."""
     def nrm(n, p):
         return np.asarray(n, np.float32) if n is not None and len(n) == len(p) else np.zeros(0)
-    with tempfile.TemporaryDirectory(prefix="zicp_pick_") as tmp:
+    # work_dir: Z-ICP's data folder; the system TEMP folder only as a last resort
+    where = work_dir if work_dir and os.path.isdir(work_dir) else None
+    with tempfile.TemporaryDirectory(prefix="zicp_pick_", dir=where) as tmp:
         inp, out = os.path.join(tmp, "in.npz"), os.path.join(tmp, "out.json")
         # float32 is plenty for display; the picks come back as vertex numbers
         np.savez(inp, src=np.asarray(src, np.float32), tgt=np.asarray(tgt, np.float32),

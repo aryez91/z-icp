@@ -222,10 +222,20 @@ def _role_of_active() -> str:
                     "Select one of them (Alt+click it), or use Set Source / Set Target.")
 
 
+NOT_A_MESH = ("The active tool is not a mesh that Z-ICP can read (ZBrush gave no points "
+              "for it; the active tool is '{tool}').\n"
+              "Load or select your scans first: both as SubTools of one PolyMesh3D tool, "
+              "in Edit mode. A ZBrush primitive needs Tool > Make PolyMesh3D first.")
+
+
 def _bbox() -> list:
     box = _try(lambda: list(zbc.query_mesh3d(2, 1)))
     if not box or len(box) != 6:
-        box = list(zbc.query_mesh3d(2, None))
+        try:
+            box = list(zbc.query_mesh3d(2, None))
+        except SystemError:  # ZBrush's reply when the active tool has no mesh
+            tool = _try(lambda: zbc.get_active_tool_path(), "?")
+            raise UserError(NOT_A_MESH.format(tool=tool))
     return [float(v) for v in box]
 
 
